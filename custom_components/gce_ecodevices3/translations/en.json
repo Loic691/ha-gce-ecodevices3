@@ -306,14 +306,16 @@
       "invalid_response": "The device answered, but not like an EcoDevices 3.",
       "no_local_address": "Home Assistant does not know its own address on the local network. Set the local network URL in Settings > System > Network, then try again.",
       "no_push": "The EcoDevices 3 has no push. Create an empty one in its web interface (Objects > Push), then try again: a push cannot be created from here.",
-      "nothing_to_follow": "The EcoDevices 3 gave no relay and no input to follow."
+      "nothing_to_follow": "The EcoDevices 3 gave no relay and no input to follow.",
+      "push_gone": "The chosen push no longer exists on the EcoDevices 3. Nothing was changed.",
+      "refused": "The EcoDevices 3 refused a change. What had just been created was removed again; check the scenes and rules in its web interface, then try again."
     },
     "error": {
       "nothing_selected": "Tick at least one relay or one input."
     },
     "step": {
       "confirm": {
-        "description": "Push \"{push}\" will call Home Assistant at {address}.\n\n{elements} relays or inputs followed: {rules} rules in {scenes} scene(s) named \"Home Assistant\" on the EcoDevices 3.\n\nRules and scenes that already exist on the EcoDevices 3 are left as they are.",
+        "description": "Push \"{push}\" will call Home Assistant at {address}.\n\n{elements} relays or inputs followed: {rules} rules in {scenes} scene(s) named \"Home Assistant\" will be created on the EcoDevices 3 when you submit.\n\nRules and scenes that already exist on the EcoDevices 3 are left as they are.",
         "title": "Confirm"
       },
       "elements": {
@@ -333,6 +335,14 @@
         "title": "What to follow"
       },
       "init": {
+        "description": "The EcoDevices 3 already calls Home Assistant when what you ticked changes.",
+        "menu_options": {
+          "push": "Change the push or what is followed",
+          "remove": "Remove what was set on the EcoDevices 3"
+        },
+        "title": "Push of the EcoDevices 3"
+      },
+      "push": {
         "data": {
           "push_id": "Push"
         },
@@ -345,6 +355,10 @@
       "push_in_use": {
         "description": "The push \"{push}\" calls {address} today. If you go on, that address is replaced by the one of Home Assistant, and whatever this push did before stops working.\n\nSubmit to use this push anyway, or close this window to keep it as it is.",
         "title": "This push is already in use"
+      },
+      "remove": {
+        "description": "The {rules} rules and {scenes} scene(s) created on the EcoDevices 3 will be deleted. Nothing else is touched.\n\nThe push itself is kept, with the address of Home Assistant: it cannot be put back as it was before. It is no longer sent.",
+        "title": "Remove"
       }
     }
   }

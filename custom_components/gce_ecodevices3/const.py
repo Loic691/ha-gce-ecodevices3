@@ -16,3 +16,6 @@ CONF_RELAYS: Final = "relays"
 CONF_X8R_RELAYS: Final = "x8r_relays"
 CONF_PULSES: Final = "pulses"
 CONF_METER_PULSES: Final = "meter_pulses"
+# What the integration created on the device, so that it removes nothing else.
+CONF_CREATED_SCENES: Final = "created_scenes"
+CONF_CREATED_RULES: Final = "created_rules"

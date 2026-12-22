@@ -85,12 +85,23 @@ A pulse input linked to a counter in litres also gets an instantaneous **flow** 
 
 Each of the four pulse inputs also gets a **binary sensor** with the state the device reports for it. It is named after the input, as set on the EcoDevices 3. The device is read every 5 seconds, so a short pulse is not seen: the binary sensor suits a contact that stays open or closed (a door, a detector), not the counting of pulses, which the counters do.
 
-**Faster detection with a push.** The EcoDevices 3 can tell Home Assistant that something changed, instead of waiting for the next reading. The integration listens on a webhook: each call makes it read the device at once. The address to call is shown in the **Reconfigure** dialog of the device (**Settings → Devices & services → GCE EcoDevices 3 → ⋮ → Reconfigure**; close the dialog without saving). On the EcoDevices 3, create a **Push** object with the address and port of Home Assistant, the `/api/webhook/...` path as URI, the method `GET`, `POST` or `PUT` (not `DELETE`, which Home Assistant refuses) and no body, then two rules in a scene of the scenario engine for each thing to follow, because a rule only acts when its event becomes true:
+**Faster detection with a push.** The EcoDevices 3 can tell Home Assistant that something changed, instead of waiting for the next reading. The integration listens on a webhook: each call makes it read the device at once. The integration sets the EcoDevices 3 for you:
 
-| Rule | Event | Result |
-|---|---|---|
-| Turned on | the state to follow, for example `Etat R1` | `SETON` + the push |
-| Turned off | `NOT` + the same state | `SETON` + the push |
+1. **Once, by hand:** in the web interface of the EcoDevices 3, create a **Push** object and leave it empty. This first step cannot be done for you: the device lets an API key change a push, but not create one.
+2. In Home Assistant, open **Settings → Devices & services → GCE EcoDevices 3 → Configure**.
+3. Choose the push. A push that already calls another address is only taken after a warning: whatever it did before stops working.
+4. Tick the relays of the EcoDevices 3, the relays of the X-8R extensions and the inputs to follow. Inputs wired to a meter are listed apart and are not recommended: they would send a push for every pulse.
+5. Confirm. The last screen says what will be written.
+
+| Written on the EcoDevices 3 | What |
+|---|---|
+| The chosen push | Address and port of Home Assistant on the local network, and the request: the webhook, with the state of everything followed |
+| Scenes named `Home Assistant` | One scene for six relays or inputs |
+| Rules named `HA …` | Two for each relay or input, one for on and one for off (see the limits below) |
+
+The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing keeps the push itself, which is simply no longer sent. When the device refuses a step, what had just been created is removed again. The routes used to write scenes and rules are not in the API documentation of the manufacturer.
+
+**Turning off the periodic reading.** Once the push is in use, the reading every 5 seconds can be turned off: **Settings → Devices & services → GCE EcoDevices 3 → ⋮ → System options → Enable polling for changes**. This is a standard setting of Home Assistant. Think before doing so: a push is only sent for the relays and inputs you ticked, so powers, counters, teleinformation and water are then only refreshed when one of them changes, and a push lost on the network is never caught up.
 
 **Limits of the scenario engine** (firmware 1.4.0). The scenario engine of the EcoDevices 3 is very limited:
 
@@ -98,7 +109,7 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 - No rule can be triggered by a label of the teleinformation (TIC): the editor only offers `Tension inst` and `Indice total` for the TIC, so a change of tariff period, for example, cannot send a push. Home Assistant sees it at the next reading.
 - A comparison is made between two sources: a fixed value cannot be entered.
 
-A single rule with several states joined by `OR` only reacts to the first one that turns on. Do not follow a pulse input wired to a meter this way: it would send a push for every pulse. Tested on a relay with firmware 1.4.0: Home Assistant saw the change in less than half a second. Nothing is written to the device by the integration. The webhook only answers calls from the local network, and the push is sent in plain HTTP. Calls closer than one second apart are grouped into one reading.
+A single rule with several states joined by `OR` only reacts to the first one that turns on. Tested on a relay with firmware 1.4.0, with rules made by hand: Home Assistant saw the change in less than half a second. The webhook only answers calls from the local network and accepts `GET`, `POST` and `PUT`; the push is sent in plain HTTP. Calls closer than one second apart are grouped into one reading.
 
 ### 🌤 Weather
 

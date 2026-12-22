@@ -306,14 +306,16 @@
       "invalid_response": "L'appareil a répondu, mais pas comme un EcoDevices 3.",
       "no_local_address": "Home Assistant ne connaît pas sa propre adresse sur le réseau local. Renseignez l'URL du réseau local dans Paramètres > Système > Réseau, puis recommencez.",
       "no_push": "L'EcoDevices 3 n'a aucun push. Créez-en un vide dans son interface web (Objets > Push), puis recommencez : un push ne peut pas être créé d'ici.",
-      "nothing_to_follow": "L'EcoDevices 3 n'a donné aucun relais ni aucune entrée à suivre."
+      "nothing_to_follow": "L'EcoDevices 3 n'a donné aucun relais ni aucune entrée à suivre.",
+      "push_gone": "Le push choisi n'existe plus sur l'EcoDevices 3. Rien n'a été modifié.",
+      "refused": "L'EcoDevices 3 a refusé une modification. Ce qui venait d'être créé a été retiré ; vérifiez les scènes et règles dans son interface web, puis recommencez."
     },
     "error": {
       "nothing_selected": "Cochez au moins un relais ou une entrée."
     },
     "step": {
       "confirm": {
-        "description": "Le push « {push} » appellera Home Assistant à l'adresse {address}.\n\n{elements} relais ou entrées suivis : {rules} règles dans {scenes} scène(s) nommée(s) « Home Assistant » sur l'EcoDevices 3.\n\nLes règles et scènes déjà présentes sur l'EcoDevices 3 ne sont pas modifiées.",
+        "description": "Le push « {push} » appellera Home Assistant à l'adresse {address}.\n\n{elements} relais ou entrées suivis : {rules} règles dans {scenes} scène(s) nommée(s) « Home Assistant » seront créées sur l'EcoDevices 3 à la validation.\n\nLes règles et scènes déjà présentes sur l'EcoDevices 3 ne sont pas modifiées.",
         "title": "Confirmation"
       },
       "elements": {
@@ -333,6 +335,14 @@
         "title": "Éléments à suivre"
       },
       "init": {
+        "description": "L'EcoDevices 3 appelle déjà Home Assistant quand ce que vous avez coché change.",
+        "menu_options": {
+          "push": "Changer le push ou les éléments suivis",
+          "remove": "Retirer ce qui a été mis en place sur l'EcoDevices 3"
+        },
+        "title": "Push de l'EcoDevices 3"
+      },
+      "push": {
         "data": {
           "push_id": "Push"
         },
@@ -345,6 +355,10 @@
       "push_in_use": {
         "description": "Le push « {push} » appelle aujourd'hui {address}. Si vous continuez, cette adresse est remplacée par celle de Home Assistant, et ce que faisait ce push ne fonctionnera plus.\n\nValidez pour utiliser ce push malgré tout, ou fermez cette fenêtre pour le laisser tel quel.",
         "title": "Ce push est déjà utilisé"
+      },
+      "remove": {
+        "description": "Les {rules} règles et {scenes} scène(s) créées sur l'EcoDevices 3 seront supprimées. Rien d'autre n'est touché.\n\nLe push lui-même est conservé, avec l'adresse de Home Assistant : il ne peut pas être remis comme avant. Il n'est plus envoyé.",
+        "title": "Retirer"
       }
     }
   }

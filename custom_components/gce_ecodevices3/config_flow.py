@@ -43,8 +43,16 @@ from .const import (
 from .coordinator import EcoDevices3ConfigEntry
 from .discovery import DiscoveredDevice
 from .models import Push, SystemInfo
+from .push_setup import (
+    RULES_PER_ELEMENT,
+    Created,
+    PushSetupError,
+    async_apply,
+    async_remove,
+    elements_of,
+    scene_count,
+)
 from .scan import async_scan
-from .scenario import RULES_PER_SCENE
 
 # A device that just joined the network may not answer yet: it is asked several times.
 DHCP_ATTEMPTS = 4
@@ -300,8 +308,6 @@ class EcoDevices3ConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-# Each relay or input needs two rules: one when it turns on, one when it turns off.
-RULES_PER_ELEMENT = 2
 _ELEMENT_FIELDS = (CONF_RELAYS, CONF_X8R_RELAYS, CONF_PULSES, CONF_METER_PULSES)
 
 
@@ -318,7 +324,16 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         self._fields: dict[str, list[SelectOptionDict]] = {}
         self._choice: dict[str, list[str]] = {}
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+    async def async_step_init(
+        self,
+        user_input: dict[str, Any] | None = None,  # noqa: ARG002 - a menu or the next step
+    ) -> ConfigFlowResult:
+        """Offer to remove what was set, once something was."""
+        if CONF_PUSH_ID in self.config_entry.options:
+            return self.async_show_menu(step_id="init", menu_options=["push", "remove"])
+        return await self.async_step_push()
+
+    async def async_step_push(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose the push of the device that will call Home Assistant."""
         if user_input is not None:
             self._push = self._pushes[user_input[CONF_PUSH_ID]]
@@ -350,7 +365,7 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         # No push is offered by default; only the one chosen before is shown again.
         known = str(self.config_entry.options.get(CONF_PUSH_ID, ""))
         return self.async_show_form(
-            step_id="init",
+            step_id="push",
             data_schema=self.add_suggested_values_to_schema(
                 probatio.Schema(
                     {
@@ -464,10 +479,22 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         """Show what will be set on the device and ask for a confirmation."""
         push = self._push
         assert push is not None  # noqa: S101 - set by the first step
+        entry = self.config_entry
         if user_input is not None:
-            return self.async_create_entry(
-                data={CONF_PUSH_ID: push.object_id, **self._choice},
-            )
+            choice: dict[str, Any] = {CONF_PUSH_ID: push.object_id, **self._choice}
+            try:
+                created = await async_apply(
+                    entry.runtime_data.client,
+                    push_id=push.object_id,
+                    address=self._address[0],
+                    port=self._address[1],
+                    webhook_path=webhook.async_generate_path(async_webhook_id(self.hass, entry)),
+                    elements=elements_of(choice, entry.runtime_data.data.ed3.object_id),
+                    previous=Created.from_options(entry.options),
+                )
+            except PushSetupError as err:
+                return self._async_stop(err)
+            return self.async_create_entry(data={**choice, **created.as_options()})
         elements = sum(len(values) for values in self._choice.values())
         rules = elements * RULES_PER_ELEMENT
         return self.async_show_form(
@@ -477,6 +504,35 @@ class EcoDevices3OptionsFlow(OptionsFlow):
                 "address": f"{self._address[0]}:{self._address[1]}",
                 "elements": str(elements),
                 "rules": str(rules),
-                "scenes": str(-(-rules // RULES_PER_SCENE)),
+                "scenes": str(scene_count(elements)),
+            },
+        )
+
+    @callback
+    def _async_stop(self, err: PushSetupError) -> ConfigFlowResult:
+        """End the flow after a failure, remembering only what is left on the device."""
+        entry = self.config_entry
+        if err.left.scene_ids or err.left.rule_ids:
+            options = {**entry.options, **err.left.as_options()}
+        else:
+            options = {}
+        self.hass.config_entries.async_update_entry(entry, options=options)
+        return self.async_abort(reason=err.reason)
+
+    async def async_step_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Remove the scenes and rules created on the device."""
+        entry = self.config_entry
+        if user_input is not None:
+            try:
+                await async_remove(entry.runtime_data.client, Created.from_options(entry.options))
+            except PushSetupError as err:
+                return self._async_stop(err)
+            return self.async_create_entry(data={})
+        created = Created.from_options(entry.options)
+        return self.async_show_form(
+            step_id="remove",
+            description_placeholders={
+                "rules": str(len(created.rule_ids)),
+                "scenes": str(len(created.scene_ids)),
             },
         )

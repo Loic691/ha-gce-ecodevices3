@@ -7,7 +7,7 @@ device, and is never included in an exception message.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 import json
 import math
@@ -42,7 +42,9 @@ DEFAULT_TIMEOUT: Final = 10.0
 
 _INDEX_MASK: Final = 0xFFFF
 _MAC_LENGTH: Final = 12
-_OK_STATUSES: Final = frozenset({200, 202})
+_OK_STATUSES: Final = frozenset({200, 201, 202})
+# A rule and a scene hold their identifiers in lists of this fixed size.
+_SLOTS: Final = 12
 _AUTH_STATUSES: Final = frozenset({401, 403})
 
 # Firmware 1.4.0 answers a "filter_logs" request with the expected response
@@ -178,6 +180,21 @@ def _without_unused(values: tuple[int, ...]) -> tuple[int, ...]:
     return values[:used]
 
 
+def _slots(values: Sequence[int]) -> list[int]:
+    """Fill a list of identifiers with ``0`` up to its fixed size."""
+    if len(values) > _SLOTS:
+        raise ValueError(f"At most {_SLOTS} values fit")
+    return [*values, *([0] * (_SLOTS - len(values)))]
+
+
+def _created_id(payload: object) -> int:
+    """Return the identifier the device gave to what it just created."""
+    object_id = _integer(_mapping(payload).get("_id"))
+    if object_id is None:
+        raise EcoDevices3ResponseError("The device did not name what it created")
+    return object_id
+
+
 def _relay_number(relay: int) -> int:
     """Check a relay number, which starts at 1 on the device."""
     if relay < 1:
@@ -208,22 +225,29 @@ class EcoDevices3Client:
         """URL of the web interface of the device."""
         return str(self._base)
 
-    async def _request(
+    async def _request(  # noqa: PLR0913 - one value per part of the request
         self,
         path: str,
         params: Mapping[str, str] | None = None,
         *,
         attempts: int = 1,
         decode: bool = True,
+        method: str = "GET",
+        payload: Mapping[str, Any] | None = None,
     ) -> Any:
-        """Send a GET request and return the decoded JSON response."""
+        """Send a request, a GET unless told otherwise, and return the decoded JSON response."""
         query = {**(params or {}), "ApiKey": self._api_key}
         url = self._base.with_path(path)
         while True:
             attempts -= 1
             try:
-                async with self._session.get(
-                    url, params=query, timeout=self._timeout, allow_redirects=False
+                async with self._session.request(
+                    method,
+                    url,
+                    params=query,
+                    json=payload,
+                    timeout=self._timeout,
+                    allow_redirects=False,
                 ) as response:
                     status = response.status
                     body = await response.read()
@@ -499,6 +523,56 @@ class EcoDevices3Client:
             for payload in _mappings(await self._request("/api/rule-engine/rule"))
             if (object_id := _integer(payload.get("_id"))) is not None
         )
+
+    async def async_set_push(self, push_id: int, *, address: str, port: int, uri: str) -> None:
+        """Set where a push calls. Its other settings are left as they are."""
+        await self._request(
+            f"/api/object/push/{push_id}",
+            method="PUT",
+            payload={"addressIP": address, "port": port, "Uri": uri},
+            decode=False,
+        )
+
+    async def async_create_scene(self, name: str) -> int:
+        """Create an empty scene and return its identifier."""
+        return _created_id(
+            await self._request("/api/rule-engine/scene", method="POST", payload={"name": name})
+        )
+
+    async def async_create_rule(
+        self, name: str, inputs: Sequence[int], outputs: Sequence[int]
+    ) -> int:
+        """Create a rule and return its identifier. It runs once it is in a scene."""
+        return _created_id(
+            await self._request(
+                "/api/rule-engine/rule",
+                method="POST",
+                payload={
+                    "name": name,
+                    "inputList": list(inputs),
+                    "outputList": _slots(outputs),
+                    "ioEnable": True,
+                },
+            )
+        )
+
+    async def async_set_scene_rules(self, scene_id: int, rule_ids: Sequence[int]) -> None:
+        """Put rules in a scene, in place of the ones it held."""
+        await self._request(
+            f"/api/rule-engine/scene/{scene_id}",
+            {"option": "filter_id"},
+            method="PUT",
+            payload={"ruleList": _slots(rule_ids)},
+            decode=False,
+        )
+
+    async def async_delete_rule(self, rule_id: int) -> None:
+        """Delete a rule."""
+        await self._request(f"/api/rule-engine/rule/{rule_id}", method="DELETE", decode=False)
+
+    async def async_delete_scene(self, scene_id: int) -> None:
+        """Delete a scene. Its rules are not deleted with it."""
+        await self._request(f"/api/rule-engine/scene/{scene_id}", method="DELETE", decode=False)
 
     async def async_set_relay(self, relay: int, on: bool) -> None:
         """Switch one relay of the device, numbered from 1."""

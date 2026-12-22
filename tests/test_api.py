@@ -625,3 +625,60 @@ async def test_scenario_objects_tolerate_other_shapes(
         (10551296, None, ())
     ]
     assert [(rule.inputs, rule.outputs, rule.is_enabled) for rule in rules] == [((1, 7), (), None)]
+
+
+async def test_scenario_writes(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """A push is set, scenes and rules are created, filled and deleted."""
+    fake_ed3.add("/api/object/push/1179649", http_response({"_id": 1179649}))
+    fake_ed3.add("/api/rule-engine/scene", http_response({"_id": 10551300}, 201))
+    fake_ed3.add("/api/rule-engine/rule", http_response({"_id": 10616850}, 201))
+    fake_ed3.add(
+        "/api/rule-engine/scene/10551300", http_response({"_id": 10551300}), option="filter_id"
+    )
+    fake_ed3.add("/api/rule-engine/scene/10551300", http_response(b""))
+    fake_ed3.add("/api/rule-engine/rule/10616850", http_response(b""))
+
+    await client.async_set_push(1179649, address="192.0.2.20", port=8123, uri="/api/webhook/x")
+    assert await client.async_create_scene("Home Assistant") == 10551300
+    assert await client.async_create_rule("HA r1 off", (1, 159383584), (1, 150994945)) == 10616850
+    await client.async_set_scene_rules(10551300, [10616850])
+    await client.async_delete_rule(10616850)
+    await client.async_delete_scene(10551300)
+
+    assert fake_ed3.writes == [
+        (
+            "PUT",
+            "/api/object/push/1179649",
+            {"addressIP": "192.0.2.20", "port": 8123, "Uri": "/api/webhook/x"},
+        ),
+        ("POST", "/api/rule-engine/scene", {"name": "Home Assistant"}),
+        (
+            "POST",
+            "/api/rule-engine/rule",
+            {
+                "name": "HA r1 off",
+                "inputList": [1, 159383584],
+                "outputList": [1, 150994945, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                "ioEnable": True,
+            },
+        ),
+        ("PUT", "/api/rule-engine/scene/10551300", {"ruleList": [10616850, *([0] * 11)]}),
+        ("DELETE", "/api/rule-engine/rule/10616850", None),
+        ("DELETE", "/api/rule-engine/scene/10551300", None),
+    ]
+    assert fake_ed3.requests[3] == (
+        "/api/rule-engine/scene/10551300",
+        {"option": "filter_id", "ApiKey": API_KEY},
+    )
+
+
+async def test_created_object_without_identifier(
+    fake_ed3: FakeEd3, client: EcoDevices3Client
+) -> None:
+    """A creation the device does not name is an error; too many rules are refused."""
+    fake_ed3.add("/api/rule-engine/scene", http_response({"name": "x"}, 201))
+
+    with pytest.raises(EcoDevices3ResponseError, match="did not name"):
+        await client.async_create_scene("x")
+    with pytest.raises(ValueError, match="At most 12"):
+        await client.async_set_scene_rules(1, list(range(13)))

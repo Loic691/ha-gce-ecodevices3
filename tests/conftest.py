@@ -21,7 +21,14 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 # Like the device: no Content-Length, the end of the body is the connection close.
 _HEADERS = b"Connection: close\r\nContent-Type: application/json\r\n\r\n"
-_REASONS = {200: "OK", 202: "Accepted", 401: "Unauthorized", 404: "Not Found", 500: "Error"}
+_REASONS = {
+    200: "OK",
+    201: "Created",
+    202: "Accepted",
+    401: "Unauthorized",
+    404: "Not Found",
+    500: "Error",
+}
 
 
 def load_fixture(name: str) -> bytes:
@@ -41,6 +48,8 @@ class FakeEd3:
 
     port: int = 0
     requests: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    writes: list[tuple[str, str, object]] = field(default_factory=list)
+    """Method, path and JSON body of the requests that are not a GET."""
     _routes: dict[tuple[str, str], list[bytes | None]] = field(default_factory=dict)
 
     def add(self, path: str, *responses: bytes | None, option: str = "") -> None:
@@ -61,7 +70,16 @@ class FakeEd3:
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """Answer one request, then close the connection."""
         head = await reader.readuntil(b"\r\n\r\n")
-        target = urlsplit(head.split(b" ", 2)[1].decode())
+        method, raw_target = head.split(b" ", 2)[:2]
+        target = urlsplit(raw_target.decode())
+        if method != b"GET":
+            sizes = [
+                int(line.split(b":", 1)[1])
+                for line in head.lower().split(b"\r\n")
+                if line.startswith(b"content-length:")
+            ]
+            sent = await reader.readexactly(sizes[0]) if sizes else b""
+            self.writes.append((method.decode(), target.path, json.loads(sent) if sent else None))
         query = dict(parse_qsl(target.query))
         self.requests.append((target.path, query))
         queue = self._routes.get((target.path, query.get("option", "")))
