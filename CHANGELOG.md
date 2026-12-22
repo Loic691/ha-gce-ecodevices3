@@ -2,7 +2,7 @@
 
 All notable changes to this integration are listed here.
 
-## Unreleased
+## 0.1.0 - 2026-12-22
 
 First version, tested on an EcoDevices 3 with firmware 1.4.0 and one X-8R extension.
 
@@ -20,4 +20,5 @@ First version, tested on an EcoDevices 3 with firmware 1.4.0 and one X-8R extens
 - Current weather of the device dashboard, disabled by default.
 - Relays of the EcoDevices 3 and of its X-8R extensions, each X-8R as a device of its own, followed when added or removed while running.
 - Diagnostic sensors and a downloadable diagnostics file without the API key, the address or the meter identifiers.
+- The device is read every 10 seconds; counters, totals of the day and memory are read less often.
 - English and French translations.
