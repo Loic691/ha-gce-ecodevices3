@@ -4,3 +4,5 @@ from typing import Final
 
 DOMAIN: Final = "gce_ecodevices3"
 DEFAULT_NAME: Final = "EcoDevices 3"
+MANUFACTURER: Final = "GCE Electronics"
+MODEL: Final = "EcoDevices 3"

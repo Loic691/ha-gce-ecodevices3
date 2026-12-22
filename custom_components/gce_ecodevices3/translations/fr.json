@@ -51,6 +51,22 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "tore_apparent_power": {
+        "name": "Puissance apparente {name}"
+      },
+      "tore_current": {
+        "name": "Courant {name}"
+      },
+      "tore_power": {
+        "name": "Puissance {name}"
+      },
+      "tore_power_factor": {
+        "name": "Facteur de puissance {name}"
+      }
+    }
+  },
   "exceptions": {
     "cannot_connect": {
       "message": "Impossible de joindre l'EcoDevices 3."

@@ -6,9 +6,9 @@ rules:
   action-setup:
     status: exempt
     comment: The integration registers no custom action.
-  appropriate-polling: todo
+  appropriate-polling: done
   brands: todo
-  common-modules: todo
+  common-modules: done
   config-flow-test-coverage: done
   config-flow: done
   dependency-transparency:
@@ -26,9 +26,11 @@ rules:
   docs-triggers:
     status: exempt
     comment: The integration provides no trigger.
-  entity-event-setup: todo
-  entity-unique-id: todo
-  has-entity-name: todo
+  entity-event-setup:
+    status: exempt
+    comment: Entities only use the coordinator, they subscribe to no event.
+  entity-unique-id: done
+  has-entity-name: done
   runtime-data: done
   test-before-configure: done
   test-before-setup: done
@@ -41,10 +43,10 @@ rules:
     status: exempt
     comment: The integration has no options flow.
   docs-installation-parameters: todo
-  entity-unavailable: todo
+  entity-unavailable: done
   integration-owner: done
-  log-when-unavailable: todo
-  parallel-updates: todo
+  log-when-unavailable: done
+  parallel-updates: done
   reauthentication-flow: done
   test-coverage: todo
 

@@ -69,3 +69,28 @@ async def test_setup_fails_on_another_device(hass: HomeAssistant) -> None:
         assert not await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.SETUP_ERROR
+
+
+@pytest.mark.parametrize("error", [EcoDevices3ConnectionError("x"), EcoDevices3ResponseError("x")])
+async def test_setup_retries_when_first_read_fails(
+    hass: HomeAssistant, error: EcoDevices3Error
+) -> None:
+    """A device that identifies itself but cannot be read is retried later."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    with patch_system_info(ed3=error):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_setup_starts_reauth_when_first_read_is_refused(hass: HomeAssistant) -> None:
+    """A key refused during the first read asks the user for a new one."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    with patch_system_info(ed3=EcoDevices3AuthError("x")):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress()
+    assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+import json
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT
@@ -11,6 +13,8 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gce_ecodevices3.const import DOMAIN
 from custom_components.gce_ecodevices3.models import SystemInfo
+
+from .conftest import load_fixture
 
 MAC = "00:04:a3:00:00:01"
 OTHER_MAC = "00:04:a3:00:00:02"
@@ -29,14 +33,39 @@ def system_info(mac: str = MAC) -> SystemInfo:
     )
 
 
+def ed3_payload() -> dict[str, Any]:
+    """Return the captured answer of the main device object."""
+    payload: dict[str, Any] = json.loads(load_fixture("ed3.json"))
+    return payload
+
+
 @contextmanager
-def patch_system_info(result: SystemInfo | Exception | None = None) -> Iterator[AsyncMock]:
-    """Make every client answer ``result`` when asked for the device identity."""
+def patch_system_info(
+    result: SystemInfo | Exception | None = None,
+    *,
+    ed3: dict[str, Any] | Exception | None = None,
+) -> Iterator[AsyncMock]:
+    """Stand in for the device.
+
+    ``result`` is what every client answers when asked for the device identity,
+    ``ed3`` the raw answer (or the failure) of the main device object.
+    """
     outcome = system_info() if result is None else result
-    with patch(
-        "custom_components.gce_ecodevices3.api.EcoDevices3Client.async_get_system_info",
-        new_callable=AsyncMock,
-    ) as mock:
+    state: dict[str, Any] | Exception = ed3_payload() if ed3 is None else ed3
+
+    async def request(_client: Any, path: str, *_args: Any, **_kwargs: Any) -> Any:
+        assert path == "/api/object/ed3/0"
+        if isinstance(state, Exception):
+            raise state
+        return state
+
+    with (
+        patch("custom_components.gce_ecodevices3.api.EcoDevices3Client._request", request),
+        patch(
+            "custom_components.gce_ecodevices3.api.EcoDevices3Client.async_get_system_info",
+            new_callable=AsyncMock,
+        ) as mock,
+    ):
         if isinstance(outcome, Exception):
             mock.side_effect = outcome
         else:

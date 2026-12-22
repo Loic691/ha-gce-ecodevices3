@@ -51,6 +51,22 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "tore_apparent_power": {
+        "name": "{name} apparent power"
+      },
+      "tore_current": {
+        "name": "{name} current"
+      },
+      "tore_power": {
+        "name": "{name} power"
+      },
+      "tore_power_factor": {
+        "name": "{name} power factor"
+      }
+    }
+  },
   "exceptions": {
     "cannot_connect": {
       "message": "Cannot reach the EcoDevices 3."
