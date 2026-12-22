@@ -12,7 +12,7 @@ First version, tested on an EcoDevices 3 with firmware 1.4.0 and one X-8R extens
 - Counters: energy or water index, cost in euros, consumption and cost since midnight, flow of water pulse inputs.
 - State of the four pulse inputs, as binary sensors.
 - Webhook for an immediate reading, to be called by a push of the device.
-- Configure button that sets pushes of the device, each with one scene and the rules that send it when a relay or an input changes, and removes them again. One push follows six relays or inputs at most; more need another push. Nothing is remembered in Home Assistant: what is set is read on the device each time.
+- Configure button with a menu to add, modify or remove pushes of the device, each with one scene and the rules that send it when a relay or an input changes, and removes them again. One push follows six relays or inputs at most; more need another push. Nothing is remembered in Home Assistant: what is set is read on the device each time.
 - Diagnostic sensor that tells when the device marks one of its tables as corrupted; the diagnostics list how full each table is.
 - Firmware update entity: the version installed, and the latest one read in the list of files of the GCE download site, as the web interface of the device does.
 - Debug log of every request to the device, without the API key nor the address of the webhook.

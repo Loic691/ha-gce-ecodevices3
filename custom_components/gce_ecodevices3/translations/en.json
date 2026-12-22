@@ -335,6 +335,26 @@
       "too_many": "{fits} sensors at most per push (a GCE constraint). {ticked} are ticked: untick some. Nothing was written."
     },
     "step": {
+      "add": {
+        "title": "Add a push",
+        "description": "Choose the push of the EcoDevices 3 that will call Home Assistant.\n\n**Warning: the push must be dedicated to Home Assistant.** Never take a push that already serves something else: its address, port and request are replaced, and whatever it did stops working.\n\nA push follows {max} sensors at most (a GCE constraint). A push is created in the web interface of the EcoDevices 3, menu Objects > Notification (Objets > Notification in French): create an empty one there first if the one you want is not listed.",
+        "data": {
+          "push_id": "Push"
+        },
+        "data_description": {
+          "push_id": "The pushes of the EcoDevices 3 that the integration does not use yet."
+        }
+      },
+      "change": {
+        "title": "Modify a push",
+        "description": "Choose the push whose sensors you want to change. The figure is read on the EcoDevices 3: sensors followed out of {max}.",
+        "data": {
+          "push_id": "Push"
+        },
+        "data_description": {
+          "push_id": "The pushes set on the EcoDevices 3."
+        }
+      },
       "confirm": {
         "description": "Push \"{push}\" will call Home Assistant at {address}.\n\n{elements} relays or inputs followed: {rules} rules in one scene named \"{scene}\" will be on the EcoDevices 3 when you submit.\n\nRules and scenes that already exist on the EcoDevices 3 are left as they are.\n\nThe changes are sent one at a time, and your own scenes and rules are checked after each one: this takes a few seconds per line. Do not close this window.",
         "title": "Confirm"
@@ -352,29 +372,38 @@
           "relays": "Relays 1 and 2 of the EcoDevices 3 itself.",
           "x8r_relays": "Relays of the extensions, named after their extension."
         },
-        "description": "Push \"{push}\": tick what it must tell Home Assistant at once. Each line uses two rules of the EcoDevices 3.\n\n**{max} sensors at most per push**, because of a GCE constraint: a scenario of the EcoDevices 3 only accepts 12 rules. To follow more, use one more push. What another push already follows is not listed.\n\nThe lines ticked are the ones read on the EcoDevices 3. Untick everything to remove this push.",
-        "title": "Modify a push"
+        "description": "Push \"{push}\": tick what it must tell Home Assistant at once. Each line uses two rules of the EcoDevices 3.\n\n**{max} sensors at most per push**, because of a GCE constraint: a scenario of the EcoDevices 3 only accepts 12 rules. To follow more, use one more push. What another push already follows is not listed.\n\nThe lines ticked are the ones read on the EcoDevices 3. Unticking everything removes this push.",
+        "title": "Sensors followed by the push"
       },
-      "push": {
-        "data": {
-          "push_id": "Push"
-        },
-        "data_description": {
-          "push_id": "The pushes of the EcoDevices 3. For a new one, pick a push that nothing else uses."
-        },
-        "description": "A push lets the EcoDevices 3 call Home Assistant as soon as a relay or an input changes: the entities are updated at once, without waiting for the periodic reading (every 5 seconds).\n\nChoose a push to add it, to modify it or to remove it. The figure after each push is read on the EcoDevices 3 just now: sensors followed out of {max} (a GCE constraint). A \"?\" means that its scene and rules are not what they should be. The address, port and request of the push chosen are replaced.\n\nA push is created in the web interface of the EcoDevices 3, menu Objects > Notification (Objets > Notification in French). Create an empty one there first if the one you want is not listed.",
-        "title": "Pushes of the EcoDevices 3"
+      "init": {
+        "title": "Pushes of the EcoDevices 3",
+        "description": "A push lets the EcoDevices 3 call Home Assistant as soon as a relay or an input changes: the entities are updated at once, without waiting for the periodic reading (every 5 seconds).\n\n**Warning: adding or modifying a push changes the configuration of the EcoDevices 3.** The Notification object (push) chosen is modified, and a scenario is created with its rules (two per sensor followed). A push follows {max} relays or inputs at most: use one push per group of {max}.\n\nRead on the EcoDevices 3 just now (sensors followed out of {max}, a GCE constraint; \"?\" = a scene and rules that are not what they should be):\n\n{status}",
+        "menu_options": {
+          "add": "Add a push",
+          "change": "Modify a push",
+          "remove": "Remove a push"
+        }
       },
       "push_in_use": {
         "description": "The push \"{push}\" calls {address} today. If you go on, that address is replaced by the one of Home Assistant, and whatever this push did before stops working.\n\nSubmit to use this push anyway, or close this window to keep it as it is.",
         "title": "This push is already in use"
       },
       "remove": {
-        "description": "Nothing is ticked: the scene and the rules of push \"{push}\" will be deleted from the EcoDevices 3, one at a time. Nothing else is touched.\n\nThe push itself stays on the EcoDevices 3 as it is; it is simply no longer sent.",
-        "title": "Remove"
+        "title": "Remove a push",
+        "description": "Choose the push to remove: its scene and its rules will be deleted from the EcoDevices 3 once you confirm. A \"?\" marks a push whose scene and rules are not what they should be: remove it, then add it again.",
+        "data": {
+          "push_id": "Push"
+        },
+        "data_description": {
+          "push_id": "The pushes set on the EcoDevices 3."
+        }
+      },
+      "remove_confirm": {
+        "title": "Remove a push",
+        "description": "The scene and the rules of push \"{push}\" will be deleted from the EcoDevices 3, one at a time. Nothing else is touched.\n\nThe push itself stays on the EcoDevices 3 as it is; it is simply no longer sent."
       },
       "repair": {
-        "description": "The scene and the rules of push \"{push}\" on the EcoDevices 3 are not what they should be (a setup that stopped half-way, or a change made in the web interface).\n\nNothing is repaired: submit to remove what is there for this push, then open Configure again to set it.",
+        "description": "The scene and the rules of push \"{push}\" on the EcoDevices 3 are not what they should be (a setup that stopped half-way, or a change made in the web interface).\n\nNothing is repaired: submit to remove what is there for this push, then open Configure again and choose \"Add a push\" to set it.",
         "title": "Remove this push, then set it again"
       }
     }

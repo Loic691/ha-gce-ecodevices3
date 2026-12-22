@@ -94,8 +94,12 @@ async def start(
     *,
     ed3: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
+    menu: str | None = "add",
 ) -> tuple[MockConfigEntry, dict[str, Any]]:
-    """Load an entry and open its options flow: the device is read at once."""
+    """Load an entry and open its options flow: the device is read, then the menu shown.
+
+    ``menu`` is the entry of the menu to take; ``None`` stays on the menu.
+    """
     await hass.config.async_update(internal_url=HOME_ASSISTANT)
     base = mock_entry()
     entry = MockConfigEntry(
@@ -111,6 +115,10 @@ async def start(
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         result = await hass.config_entries.options.async_init(entry.entry_id)
+    if menu is not None and result["type"] is FlowResultType.MENU:
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": menu}
+        )
     return entry, dict(result)
 
 
@@ -152,10 +160,17 @@ def noted() -> Any:
 
 @pytest.mark.usefixtures("noted")
 async def test_empty_push_and_elements(hass: HomeAssistant) -> None:
-    """There is no menu: a free push is chosen, lines are ticked, and nothing is kept."""
-    entry, result = await start(hass, options={"pushes": {"old": {}}, "snapshot": NOTED})
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "push"
+    """With nothing set, the menu only offers to add; a free push is chosen and lines ticked."""
+    entry, result = await start(hass, options={"pushes": {"old": {}}, "snapshot": NOTED}, menu=None)
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["add"]
+    assert result["description_placeholders"] == {
+        "max": "6",
+        "status": "- Home Assistant : 0/6\n- Push N°1 : 0/6",
+    }
+
+    result = await submit(hass, result, {"next_step_id": "add"})
+    assert result["step_id"] == "add"
     assert result["description_placeholders"] == {"max": "6"}
     assert [option["label"] for option in options_of(result, "push_id")] == [
         "Home Assistant - 192.0.2.10:8123 - 0/6",
@@ -268,11 +283,16 @@ async def test_request_too_long_is_refused_before_writing(hass: HomeAssistant) -
 async def test_what_is_set_is_read_on_the_device(hass: HomeAssistant) -> None:
     """A push that is set is shown with its lines, read on the device, and can be modified."""
     device = on_device(CHOICE)
-    _, result = await start(hass, device)
-    assert [option["label"] for option in options_of(result, "push_id")] == [
-        "Home Assistant - 192.0.2.10:8123 - 0/6",
-        "Push N°1 - 3/6",
-    ]
+    _, result = await start(hass, device, menu=None)
+    assert result["menu_options"] == ["add", "change", "remove"]
+    assert (
+        result["description_placeholders"]["status"] == "- Home Assistant : 0/6\n- Push N°1 : 3/6"
+    )
+
+    result = await submit(hass, result, {"next_step_id": "change"})
+    assert result["step_id"] == "change"
+    # Only the push that is set can be modified.
+    assert [option["label"] for option in options_of(result, "push_id")] == ["Push N°1 - 3/6"]
 
     result = await submit(hass, result, {"push_id": EMPTY_PUSH})
     assert result["step_id"] == "elements"
@@ -303,11 +323,11 @@ async def test_line_followed_by_another_push_is_not_offered(hass: HomeAssistant)
 async def test_unticking_everything_removes_the_push(hass: HomeAssistant) -> None:
     """With no line left, the scene and the rules found for the push are removed."""
     device = on_device(CHOICE)
-    entry, result = await start(hass, device)
+    entry, result = await start(hass, device, menu="change")
     result = await submit(hass, result, {"push_id": EMPTY_PUSH})
 
     result = await submit(hass, result, {})
-    assert result["step_id"] == "remove"
+    assert result["step_id"] == "remove_confirm"
     assert result["description_placeholders"] == {"push": "Push N°1"}
 
     with patch(REMOVE, AsyncMock()) as removed:
@@ -322,8 +342,13 @@ async def test_unsound_push_is_removed_not_repaired(hass: HomeAssistant) -> None
     """A push whose rules are not all in its scene is only offered to be removed."""
     device = on_device(CHOICE)
     device[SCENE_PATH][0]["ruleList"] = device[SCENE_PATH][0]["ruleList"][:3]
-    _, result = await start(hass, device)
-    assert options_of(result, "push_id")[1]["label"] == "Push N°1 - ?"
+    _, result = await start(hass, device, menu=None)
+    # It cannot be modified: only removed, then added again.
+    assert result["menu_options"] == ["add", "remove"]
+    assert result["description_placeholders"]["status"].endswith("- Push N°1 : ?")
+
+    result = await submit(hass, result, {"next_step_id": "remove"})
+    assert [option["label"] for option in options_of(result, "push_id")] == ["Push N°1 - ?"]
 
     result = await submit(hass, result, {"push_id": EMPTY_PUSH})
     assert result["step_id"] == "repair"
@@ -432,3 +457,31 @@ async def test_one_setup_at_a_time(hass: HomeAssistant) -> None:
 
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "busy")
     snapshot.assert_not_called()
+
+
+@pytest.mark.usefixtures("noted")
+async def test_remove_from_the_menu(hass: HomeAssistant) -> None:
+    """The menu removes a push that is set, after a confirmation."""
+    device = on_device(CHOICE)
+    entry, result = await start(hass, device, menu="remove")
+    assert result["step_id"] == "remove"
+    assert [option["label"] for option in options_of(result, "push_id")] == ["Push N°1 - 3/6"]
+
+    result = await submit(hass, result, {"push_id": EMPTY_PUSH})
+    assert result["step_id"] == "remove_confirm"
+    assert result["description_placeholders"] == {"push": "Push N°1"}
+
+    with patch(REMOVE, AsyncMock()) as removed:
+        result = await submit(hass, result, {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert removed.call_args.args[1:] == (created_of(device), NOTED)
+    assert entry.options == {}
+
+
+async def test_every_push_set_leaves_nothing_to_add(hass: HomeAssistant) -> None:
+    """When each push is set, the menu no longer offers to add one."""
+    first = on_device({"relays": ["1"]}, USED_PUSH)
+    second = on_device({"relays": ["2"]}, EMPTY_PUSH, scene=SCENE + 1)
+    device = {path: first[path] + second[path] for path in (SCENE_PATH, RULE_PATH)}
+    _, result = await start(hass, device, menu=None)
+    assert result["menu_options"] == ["change", "remove"]

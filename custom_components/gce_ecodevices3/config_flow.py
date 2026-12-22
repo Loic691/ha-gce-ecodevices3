@@ -320,11 +320,11 @@ class EcoDevices3ConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class EcoDevices3OptionsFlow(OptionsFlow):
-    """Choose a push of the device and what it tells Home Assistant at once.
+    """Add, modify or remove a push of the device that tells Home Assistant at once.
 
-    Nothing is remembered: each time, the pushes are listed with what is read on
-    the device, then the lines of the chosen one are ticked. Ticking lines sets
-    a push, changing them changes it, and unticking them all removes it.
+    Nothing is remembered: each time, the device is read first. The menu shows
+    what each push follows and only offers what can be done: adding when a push
+    is free, modifying and removing when one is set.
     """
 
     config_entry: EcoDevices3ConfigEntry
@@ -343,10 +343,103 @@ class EcoDevices3OptionsFlow(OptionsFlow):
 
     async def async_step_init(
         self,
-        user_input: dict[str, Any] | None = None,  # noqa: ARG002 - only leads to the next step
+        user_input: dict[str, Any] | None = None,  # noqa: ARG002 - a menu has no input
     ) -> ConfigFlowResult:
-        """Go straight to the pushes: there is no menu."""
-        return await self.async_step_push()
+        """Read the device, then offer to add, modify or remove a push."""
+        address = _local_address(self.hass)
+        if address is None:
+            return self.async_abort(reason="no_local_address")
+        self._address = address
+        if reason := await self._async_read_device():
+            return self.async_abort(reason=reason)
+        return self.async_show_menu(
+            step_id="init",
+            # Only what can be done on the device as it is now.
+            menu_options=[step for step in ("add", "change", "remove") if self._keys(step)],
+            description_placeholders={
+                "max": str(MAX_ELEMENTS),
+                "status": "\n".join(
+                    f"- {push.name or key} : {self._count(key)}"
+                    for key, push in self._pushes.items()
+                ),
+            },
+        )
+
+    def _count(self, key: str) -> str:
+        """Return what is read on the device for a push: lines followed out of the most."""
+        if not self._sound[key]:
+            return "?"
+        return f"{sum(len(values) for values in self._followed[key].values())}/{MAX_ELEMENTS}"
+
+    def _keys(self, step: str) -> list[str]:
+        """Return the pushes a step of the menu is about.
+
+        A free push can be added, a push that is set as it should can be modified,
+        and whatever is set can be removed, sound or not.
+        """
+        if step == "add":
+            return [key for key, created in self._created.items() if not created]
+        if step == "change":
+            return [key for key, created in self._created.items() if created and self._sound[key]]
+        return [key for key, created in self._created.items() if created]
+
+    def _async_choose(self, step: str) -> ConfigFlowResult:
+        """Show the pushes a step of the menu is about."""
+        options = [
+            SelectOptionDict(
+                value=key,
+                label=" - ".join(
+                    part
+                    for part in (
+                        self._pushes[key].name or key,
+                        f"{self._pushes[key].address}:{self._pushes[key].port}"
+                        if self._pushes[key].address
+                        else None,
+                        self._count(key),
+                    )
+                    if part
+                ),
+            )
+            for key in self._keys(step)
+        ]
+        return self.async_show_form(
+            step_id=step,
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(CONF_PUSH_ID): SelectSelector(
+                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+                    )
+                }
+            ),
+            description_placeholders={"max": str(MAX_ELEMENTS)},
+        )
+
+    async def async_step_add(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose a free push of the device, to make it call Home Assistant."""
+        if user_input is None:
+            return self._async_choose("add")
+        self._key = user_input[CONF_PUSH_ID]
+        push = self._push
+        if push.address and (push.address, push.port) != self._address:
+            return await self.async_step_push_in_use()
+        return await self.async_step_elements()
+
+    async def async_step_change(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose a push that is set, to change what it follows."""
+        if user_input is None:
+            return self._async_choose("change")
+        self._key = user_input[CONF_PUSH_ID]
+        return await self.async_step_elements()
+
+    async def async_step_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose a push that is set, to remove its scene and its rules."""
+        if user_input is None:
+            return self._async_choose("remove")
+        self._key = user_input[CONF_PUSH_ID]
+        if not self._sound[self._key]:
+            # Nothing is repaired: the push is removed, then added again.
+            return await self.async_step_repair()
+        return await self.async_step_remove_confirm()
 
     @property
     def _push(self) -> Push:
@@ -357,56 +450,6 @@ class EcoDevices3OptionsFlow(OptionsFlow):
     def _name(self) -> str:
         """Return the name shown for the chosen push."""
         return self._push.name or self._key
-
-    async def async_step_push(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the push of the device that will call Home Assistant."""
-        if user_input is not None:
-            self._key = user_input[CONF_PUSH_ID]
-            push = self._push
-            if not self._sound[self._key]:
-                # Nothing is repaired: the push is removed, then set again.
-                return await self.async_step_repair()
-            target = (push.address, push.port)
-            if not self._created[self._key] and push.address and target != self._address:
-                return await self.async_step_push_in_use()
-            return await self.async_step_elements()
-
-        address = _local_address(self.hass)
-        if address is None:
-            return self.async_abort(reason="no_local_address")
-        self._address = address
-        if reason := await self._async_read_device():
-            return self.async_abort(reason=reason)
-        options = [
-            SelectOptionDict(
-                value=key,
-                label=" - ".join(
-                    part
-                    for part in (
-                        push.name or key,
-                        f"{push.address}:{push.port}" if push.address else None,
-                        # Read on the device: sensors followed, out of what a push can follow.
-                        f"{sum(len(values) for values in self._followed[key].values())}"
-                        f"/{MAX_ELEMENTS}"
-                        if self._sound[key]
-                        else "?",
-                    )
-                    if part
-                ),
-            )
-            for key, push in self._pushes.items()
-        ]
-        return self.async_show_form(
-            step_id="push",
-            data_schema=probatio.Schema(
-                {
-                    probatio.Required(CONF_PUSH_ID): SelectSelector(
-                        SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
-                    )
-                }
-            ),
-            description_placeholders={"max": str(MAX_ELEMENTS)},
-        )
 
     async def _async_read_device(self) -> str | None:
         """Read the pushes and what each follows; return why the flow stops, if it does."""
@@ -511,7 +554,7 @@ class EcoDevices3OptionsFlow(OptionsFlow):
             if not any(self._choice.values()):
                 if self._created[self._key]:
                     # Everything unticked: the push is removed.
-                    return await self.async_step_remove()
+                    return await self.async_step_remove_confirm()
                 errors["base"] = "nothing_selected"
             elif self._fits() < self._ticked():
                 # One scene of 12 rules per push, 2 rules per line: 6 lines (see MAX_ELEMENTS).
@@ -631,9 +674,11 @@ class EcoDevices3OptionsFlow(OptionsFlow):
             return await self._async_write(remove)
         return self.async_show_form(step_id=step_id, description_placeholders={"push": self._name})
 
-    async def async_step_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Remove a push, once every line was unticked."""
-        return await self._async_remove("remove", user_input is not None)
+    async def async_step_remove_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask before removing a push, chosen in the menu or with every line unticked."""
+        return await self._async_remove("remove_confirm", user_input is not None)
 
     async def async_step_repair(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Remove a push whose scene and rules are not what they should be.

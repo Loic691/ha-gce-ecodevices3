@@ -43,6 +43,7 @@ Picture and product information: [GCE Electronics](https://www.gce-electronics.c
 - This work depends entirely on the HTTP API of the device, which is not a modern one and does not follow the usual REST and JSON conventions: no HTTPS, the key passed in the URL, a `202` status on plain reads, values sent as text, padded with spaces or mixed with their unit, and a documentation that does not always match what the device answers. What the integration reports can only be as reliable as that API.
 - The API has inconsistencies of its own (for example, the unit codes it returns for the tariffs are not the ones of its documentation), and the MQTT client of the device cannot be relied on today as an alternative: it publishes on a fixed cycle, about every 27 seconds on the test device, and not when a value changes, which is too slow for power readings and relay states. This is why the integration polls the HTTP API.
 - The API has no version number, and the units of its values are not given as a separate, structured field of the JSON. Units have already changed from one firmware to the next, notably between 1.3 and 1.4 (as observed by the author; not checked again for this integration). A firmware update can therefore bring a regression in the values reported here, for as long as GCE does not version its API.
+- **Only the functions the developers of the integration use themselves have been tested on a real device** (single-phase, standard teleinformation, one X-8R extension, water pulse counter). The rest is written from the documentation. Any help is welcome: tests on other setups, feedback in the [Discussions](https://github.com/Loic691/ha-gce-ecodevices3/discussions), bug reports and pull requests.
 - Historic teleinformation mode is implemented from the documentation only; it has not been tested on a real meter.
 - Written against the Home Assistant integration quality scale, up to Platinum, as a specification. A custom integration cannot receive an official badge.
 - Bug reports and pull requests are welcome in the [issue tracker](https://github.com/Loic691/ha-gce-ecodevices3/issues).
@@ -90,11 +91,15 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 
 1. **Once, by hand, before anything else:** in the web interface of the EcoDevices 3, menu **Objects → Notification** (*Objets → Notification* in French), create a **Push** object and leave it empty: no address, no request. This first step cannot be done for you: the device lets an API key change a push, but not create one. Without it, **Configure** stops and says that no push was found.
 2. In Home Assistant, open **Settings → Devices & services → GCE EcoDevices 3 → Configure**.
-3. Choose the push. Each push is listed with what is read on the device at that moment: sensors followed out of six. A push that already calls another address is only taken after a warning: whatever it did before stops working.
+
+   > ⚠️ **Configure changes the configuration of the EcoDevices 3**: the Notification object (push) chosen is modified, and one scenario is created with its rules, two per relay or input followed.
+3. A menu shows what is read on the device at that moment, each push with the sensors it follows out of six, and offers **Add a push**, **Modify a push** and **Remove a push**. Only what can be done is offered: adding needs a push the integration does not use yet, modifying and removing need one that is set. Choose **Add a push**, then the push.
+
+   > ⚠️ **Use a push dedicated to Home Assistant.** Never take a push that already serves something else: its address, its port and its request are replaced, and whatever it did before stops working. A push that already calls another address is only taken after a warning.
 4. Tick the relays of the EcoDevices 3, the relays of the X-8R extensions and the inputs to follow: **six lines at most for one push**. Inputs wired to a meter are listed apart and are not recommended: they would send a push for every pulse.
 5. Confirm. The last screen says what will be written.
 
-There is no menu. The same two screens add a push, modify it (change the lines ticked) and remove it (untick every line).
+**Modify a push** shows the lines read on the device already ticked: change them and confirm. **Remove a push** deletes the scene and the rules of the push chosen, after a confirmation; unticking every line of a push does the same.
 
 **One push, one scene, six triggers at most.** A relay or an input followed needs two rules, one for on and one for off, because the scenario engine cannot act on "changed" (see the limits below). A scene of the EcoDevices 3 holds 12 rules. The integration keeps to one scene per push, so that what it writes stays easy to read in the web interface of the device: one push therefore follows 6 relays or inputs.
 
@@ -108,7 +113,7 @@ To follow more, create one more push in the web interface of the EcoDevices 3 (*
 
 **Nothing is remembered in Home Assistant.** Each time **Configure** opens, it reads the pushes, the scenes and the rules on the EcoDevices 3, so a change made in the web interface of the device is seen as it is. A rule belongs to a push when its name starts with `HA ` and all it does is send that push; a scene belongs to it when it only holds such rules. Nothing else is ever changed or deleted: scenes and rules you made yourself are never touched.
 
-When what is found for a push is not what it should be (a setup that stopped half-way, a rule deleted by hand), the push is shown with a `?` and nothing is repaired: **Configure** offers to remove what is there, then you set the push again. A first setup that the device refuses half-way is undone at once: its scene and rules are removed and the push gets back the address and the request it had.
+When what is found for a push is not what it should be (a setup that stopped half-way, a rule deleted by hand), the push is shown with a `?` and nothing is repaired: it can only be removed, with **Remove a push**, then added again. A first setup that the device refuses half-way is undone at once: its scene and rules are removed and the push gets back the address and the request it had.
 
 Removing a push deletes its scene and its rules. The push object itself stays on the EcoDevices 3 as it is; it is simply no longer sent.
 
