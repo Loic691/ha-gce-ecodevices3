@@ -144,7 +144,7 @@ Automatic discovery works, but it is **not guaranteed**.
 
 - Everything is local: Home Assistant talks to the device over your network, nothing goes to a cloud.
 - The API key is stored by Home Assistant in the config entry. It is never written to the logs.
-- The device API is plain HTTP and takes the key as a URL parameter. Keep the device on a network you trust.
+- The device API is plain HTTP and takes the key as a URL parameter. The EcoDevices 3 has no native HTTPS (firmware 1.4.0 only listens on HTTP), so the key and the data travel unencrypted on your network. Keep the device on a network you trust.
 
 ## 📖 Usage
 
