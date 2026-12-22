@@ -539,6 +539,12 @@ class TicSensor(EcoDevices3Entity, SensorEntity):
 
     @property
     @override
+    def suggested_object_id(self) -> str:
+        """Name the entity ID after the label only, whatever the displayed name."""
+        return f"tic {self._label}"
+
+    @property
+    @override
     def native_value(self) -> float | str | None:
         """Return the value of the label; an energy index is never reported as 0."""
         tic = self.coordinator.data.tic

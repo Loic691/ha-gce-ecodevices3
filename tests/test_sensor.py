@@ -510,3 +510,14 @@ async def test_added_tic_labels_are_disabled(hass: HomeAssistant) -> None:
     await setup(hass)
     for key in ("tic_smaxsn", "tic_ntarf", "tic_adsc", "tic_prm", "tic_stge", "tic_erq1"):
         assert disabled(hass, key), key
+
+
+async def test_tic_entity_ids_are_the_labels(hass: HomeAssistant) -> None:
+    """The entity ID of a meter sensor only holds its label, not its translated name."""
+    await setup(hass)
+    assert entity_id(hass, "tic_east") == "sensor.ecodevices3_tic_east"
+    assert entity_id(hass, "tic_easf01") == "sensor.ecodevices3_tic_easf01"
+    assert entity_id(hass, "tic_sinsts") == "sensor.ecodevices3_tic_sinsts"
+    # Other sensors keep an entity ID made from their name.
+    assert entity_id(hass, "tic_mode") == "sensor.ecodevices3_tic_mode"
+    assert entity_id(hass, "voltage") == "sensor.ecodevices3_voltage"
