@@ -1,0 +1,6 @@
+"""Constants for the GCE EcoDevices 3 integration."""
+
+from typing import Final
+
+DOMAIN: Final = "gce_ecodevices3"
+DEFAULT_NAME: Final = "EcoDevices 3"

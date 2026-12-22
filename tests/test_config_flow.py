@@ -1,0 +1,227 @@
+"""Tests of the config flow."""
+
+from __future__ import annotations
+
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+import pytest
+
+from custom_components.gce_ecodevices3.api import (
+    EcoDevices3AuthError,
+    EcoDevices3ConnectionError,
+    EcoDevices3Error,
+    EcoDevices3ResponseError,
+)
+from custom_components.gce_ecodevices3.const import DOMAIN
+
+from .ha_common import MAC, OTHER_MAC, USER_INPUT, mock_entry, patch_system_info, system_info
+
+ERRORS = [
+    (EcoDevices3AuthError("x"), "invalid_auth"),
+    (EcoDevices3ConnectionError("x"), "cannot_connect"),
+    (EcoDevices3ResponseError("x"), "invalid_response"),
+]
+
+
+async def test_user_flow(hass: HomeAssistant) -> None:
+    """A device is added with its MAC address as unique id."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+    assert result["errors"] == {}
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**USER_INPUT, CONF_HOST: " 192.0.2.10 "}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "ECODEVICES3"
+    assert result["data"] == USER_INPUT
+    assert result["result"].unique_id == MAC
+
+
+async def test_user_flow_default_port_and_title(hass: HomeAssistant) -> None:
+    """The port defaults to 80 and a device without a name gets a default title."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    info = system_info()
+    nameless = type(info)(
+        mac=info.mac,
+        product_name=info.product_name,
+        family=info.family,
+        host_name=None,
+        firmware_version=info.firmware_version,
+        compiled=info.compiled,
+    )
+    with patch_system_info(nameless):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: "192.0.2.10", CONF_API_KEY: "test-api-key"}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "EcoDevices 3"
+    assert result["data"][CONF_PORT] == 80
+
+
+@pytest.mark.parametrize(("error", "reason"), ERRORS)
+async def test_user_flow_errors_then_recovers(
+    hass: HomeAssistant, error: EcoDevices3Error, reason: str
+) -> None:
+    """Each failure is shown in the form and the user can try again."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch_system_info(error):
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": reason}
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_user_flow_invalid_host(hass: HomeAssistant) -> None:
+    """A host that cannot be put in a URL is refused without any request."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch_system_info() as mock:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**USER_INPUT, CONF_HOST: "http://192.0.2.10/"}
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"] == {CONF_HOST: "invalid_host"}
+        mock.assert_not_awaited()
+
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_user_flow_already_configured(hass: HomeAssistant) -> None:
+    """The same device cannot be added twice, even at another address."""
+    mock_entry().add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**USER_INPUT, CONF_HOST: "192.0.2.99"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_reauth_flow(hass: HomeAssistant) -> None:
+    """A new API key replaces the refused one."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reauth_confirm"
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "new-key"}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data == {**USER_INPUT, CONF_API_KEY: "new-key"}
+
+
+@pytest.mark.parametrize(("error", "reason"), ERRORS)
+async def test_reauth_flow_errors_then_recovers(
+    hass: HomeAssistant, error: EcoDevices3Error, reason: str
+) -> None:
+    """A failure keeps the reauthentication form open."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    with patch_system_info(error):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "new-key"}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": reason}
+    assert entry.data == USER_INPUT
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "new-key"}
+        )
+        await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+
+
+async def test_reauth_flow_wrong_device(hass: HomeAssistant) -> None:
+    """A key accepted by another device is not stored."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    with patch_system_info(system_info(OTHER_MAC)):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "new-key"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_device"
+    assert entry.data == USER_INPUT
+
+
+async def test_reconfigure_flow(hass: HomeAssistant) -> None:
+    """The address changes, the API key is kept."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: "192.0.2.20", CONF_PORT: 8080}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {**USER_INPUT, CONF_HOST: "192.0.2.20", CONF_PORT: 8080}
+    assert entry.unique_id == MAC
+
+
+@pytest.mark.parametrize(("error", "reason"), ERRORS)
+async def test_reconfigure_flow_errors_then_recovers(
+    hass: HomeAssistant, error: EcoDevices3Error, reason: str
+) -> None:
+    """A failure keeps the reconfiguration form open."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    with patch_system_info(error):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: "192.0.2.20", CONF_PORT: 80}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": reason}
+    assert entry.data == USER_INPUT
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: "192.0.2.20", CONF_PORT: 80}
+        )
+        await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+
+
+async def test_reconfigure_flow_wrong_device(hass: HomeAssistant) -> None:
+    """The new address must lead to the same device."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    with patch_system_info(system_info(OTHER_MAC)):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: "192.0.2.20", CONF_PORT: 80}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_device"
+    assert entry.data == USER_INPUT

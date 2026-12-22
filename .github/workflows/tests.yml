@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests, typing and style
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Home Assistant and the test tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install "pytest-homeassistant==2026.12.3" pytest-cov mypy ruff
+          # Same versions as Home Assistant itself (Bluetooth libraries, etc.)
+          pip install -c "$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')" habluetooth bleak bluetooth-auto-recovery
+      - name: Style
+        run: |
+          ruff format --check .
+          ruff check .
+      - name: Typing
+        run: mypy
+      - name: Tests
+        run: pytest --cov --cov-report=term-missing
+
+  hassfest:
+    name: Home Assistant manifest check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master

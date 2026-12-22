@@ -1,0 +1,68 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This device is already configured.",
+      "reauth_successful": "The new API key was saved.",
+      "reconfigure_successful": "The new address was saved.",
+      "wrong_device": "The device at this address is not the one that was configured (different MAC address)."
+    },
+    "error": {
+      "cannot_connect": "Cannot reach the device. Check the address, the port and the network.",
+      "invalid_auth": "The device refused the API key.",
+      "invalid_host": "This is not a valid host name or IP address.",
+      "invalid_response": "The device answered, but not like an EcoDevices 3. Check the address and the firmware version."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "api_key": "API key"
+        },
+        "data_description": {
+          "api_key": "A key created in the web interface of the EcoDevices 3."
+        },
+        "description": "{name} ({host}) refused the stored API key. Enter a valid one.",
+        "title": "API key refused"
+      },
+      "reconfigure": {
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the EcoDevices 3.",
+          "port": "HTTP port of the web interface (80 unless you changed it)."
+        },
+        "description": "Change the address of {name}. It must be the same device.",
+        "title": "Change the address"
+      },
+      "user": {
+        "data": {
+          "api_key": "API key",
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "api_key": "A key created in the web interface of the EcoDevices 3.",
+          "host": "Host name or IP address of the EcoDevices 3.",
+          "port": "HTTP port of the web interface (80 unless you changed it)."
+        },
+        "description": "Enter the address of your GCE EcoDevices 3 and one of its API keys.",
+        "title": "Connect to the EcoDevices 3"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Cannot reach the EcoDevices 3."
+    },
+    "invalid_auth": {
+      "message": "The EcoDevices 3 refused the API key."
+    },
+    "invalid_response": {
+      "message": "The EcoDevices 3 sent an unexpected response."
+    },
+    "wrong_device": {
+      "message": "The device at the configured address is not the one that was set up (different MAC address)."
+    }
+  }
+}

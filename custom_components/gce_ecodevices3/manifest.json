@@ -1,0 +1,14 @@
+{
+  "domain": "gce_ecodevices3",
+  "name": "GCE EcoDevices 3",
+  "categories": ["energy.meters_monitoring"],
+  "codeowners": ["@Loic691"],
+  "config_flow": true,
+  "connectivity": ["network"],
+  "documentation": "https://github.com/Loic691/ha-gce-ecodevices3",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Loic691/ha-gce-ecodevices3/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

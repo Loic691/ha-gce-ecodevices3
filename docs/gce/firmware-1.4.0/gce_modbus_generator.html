@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generateur de Configuration Modbus JSON</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #e8eef3;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #3d5573, #4a6685);
+            color: white;
+            padding: 25px 35px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+        }
+
+        .header h1 {
+            font-size: 1.8rem;
+            font-weight: 600;
+            margin-bottom: 5px;
+        }
+
+        .header p {
+            font-size: 0.95rem;
+            opacity: 0.9;
+        }
+
+        .content {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .top-section {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 4px;
+            padding: 0;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+            overflow: hidden;
+        }
+
+        .section-title {
+            background: #3d5573;
+            color: white;
+            font-size: 1rem;
+            font-weight: 500;
+            padding: 15px 20px;
+            margin: 0;
+        }
+
+        .card-body {
+            padding: 25px;
+        }
+
+        .form-group {
+            margin-bottom: 18px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 6px;
+            color: #5a6c7d;
+            font-weight: 500;
+            font-size: 0.9rem;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #d1dce5;
+            border-radius: 4px;
+            font-size: 0.95rem;
+            transition: all 0.2s ease;
+            background: #f5f5f5;
+            color: #3d5573;
+        }
+
+        input:focus, select:focus {
+            outline: none;
+            border-color: #5b9bd5;
+            background: white;
+        }
+
+        input.invalid {
+            border-color: #e74c3c;
+            background: #ffe6e6;
+        }
+
+        .char-counter {
+            font-size: 0.8rem;
+            color: #7f8c8d;
+            margin-top: 3px;
+        }
+
+        .char-counter.warning {
+            color: #f39c12;
+        }
+
+        .char-counter.error {
+            color: #e74c3c;
+        }
+
+        .read_write-card {
+            background: white;
+            border-radius: 4px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+            overflow: hidden;
+        }
+
+        .command-item {
+            background: #f8fafb;
+            border: 1px solid #e1e8ed;
+            border-radius: 6px;
+            padding: 18px;
+            margin-bottom: 12px;
+            transition: all 0.2s ease;
+        }
+
+        .command-item:hover {
+            border-color: #c5d5e0;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+        }
+
+        .command-header-inner {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+
+        .command-number {
+            background: #5b9bd5;
+            color: white;
+            width: 30px;
+            height: 30px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 0.85rem;
+        }
+
+        .delete-btn {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.2s ease;
+            font-weight: 500;
+        }
+
+        .delete-btn:hover {
+            background: #c0392b;
+        }
+
+        .command-fields {
+            display: grid;
+            grid-template-columns: 2fr 1fr 0.8fr 1.5fr 1fr 1fr;
+            gap: 12px;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-primary {
+            background: #5b9bd5;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #4a8bc2;
+        }
+
+        .btn-primary:disabled {
+            background: #b0c4d9;
+            cursor: not-allowed;
+        }
+
+        .btn-success {
+            background: #27ae60;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #229954;
+        }
+
+        .btn-secondary {
+            background: #7f8c8d;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #6c7a7b;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        .json-output {
+            background: #f5f5f5;
+            border: 1px solid #d1dce5;
+            color: #3d5573;
+            padding: 15px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.85rem;
+            width: 100%;
+            min-height: 400px;
+            resize: vertical;
+            line-height: 1.6;
+        }
+
+        .json-output:focus {
+            outline: none;
+            border-color: #5b9bd5;
+            background: white;
+        }
+
+        @media (max-width: 1200px) {
+            .top-section {
+                grid-template-columns: 1fr;
+            }
+            
+            .command-fields {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 1.5rem;
+            }
+            
+            .command-fields {
+                grid-template-columns: 1fr;
+            }
+            
+            .btn-group {
+                flex-direction: column;
+            }
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>G&eacute;n&eacute;rateur de Configuration Modbus JSON</h1>
+            <p>GCE Electronics - Cr&eacute;ez facilement vos configurations Modbus</p>
+        </div>
+
+        <div class="content">
+            <div class="top-section">
+                <div class="card">
+                    <h2 class="section-title">Configuration G&eacute;n&eacute;rale</h2>
+                    <div class="card-body">
+                        <div class="form-group">
+                            <label for="name">Nom de la configuration:</label>
+                            <input type="text" id="name" value="Configuration 1" maxlength="31">
+                            <div class="char-counter" id="nameCounter">11/31 caract&egraveres</div>
+                        </div>
+                        <div class="form-group">
+                            <label for="numSlave">Numero de p&eacute;riph&eacute;rique:</label>
+                            <input type="number" id="numSlave" value="0" min="0" max="255">
+                        </div>
+                        <div class="form-group">
+                            <label for="typeConvertion">Type de conversion:</label>
+                            <select id="typeConvertion">
+                                <option value="0">Pas de conversion (0)</option>
+                                <option value="1">Compl&eacute;ment &agrave; 2 (1)</option>
+                                <option value="2">IEEE floating point (2)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="freq_read">Fr&eacute;quence de lecture (ms):</label>
+                            <input type="number" id="freq_read" value="1000" min="1" max="1000">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h2 class="section-title">Aper&ccedil;u JSON</h2>
+                    <div class="card-body">
+                        <textarea id="jsonOutput" class="json-output" readonly placeholder="Le JSON genere apparaîtra ici..."></textarea>
+                        <div class="btn-group">
+                            <input type="file" id="fileInput" accept=".json" style="display: none;" onchange="importJSON()">
+                            <button class="btn btn-secondary" onclick="document.getElementById('fileInput').click()">Importer</button>
+                            <button class="btn btn-success" onclick="downloadJSON()">T&eacute;l&eacute;charger</button>
+                            <button class="btn btn-secondary" onclick="copyJSON()">Copier</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="read_write-header" style="background: #3d5573; color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <span style="font-size: 1rem; font-weight: 500;">Commandes Modbus</span>
+                        <span class="command-counter" id="commandCounter" style="color: rgba(255,255,255,0.8);">(0/20)</span>
+                    </div>
+                    <button class="btn btn-primary" id="addCommandBtn" onclick="addCommand()">Ajouter Commande</button>
+                </div>
+                <div class="card-body">
+                    <div id="read_writeContainer"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let commandCounter = 0;
+        let read_write = [];
+
+        const modeOptions = {
+            0: [
+                { value: 0, label: 'Coils (0x01)' },
+                { value: 1, label: 'Discrete Inputs (0x02)' },
+                { value: 2, label: 'Holding Registers (0x03)' },
+                { value: 3, label: 'Input Registers (0x04)' }
+            ],
+            1: [
+                { value: 0, label: 'Single Coil (0x05)' },
+                { value: 1, label: 'Multiple Coils (0x0F)' },
+                { value: 2, label: 'Single Register (0x06)' },
+                { value: 3, label: 'Multiple Registers (0x10)' }
+            ],
+            2: [
+                { value: 0, label: 'Single Coils (0x01/0x05)' },
+                { value: 1, label: 'Multiple Coils (0x01/0x0F)' },
+                { value: 2, label: 'Single Holding Regs (0x03/0x06)' },
+                { value: 3, label: 'Multiple Holding Regs (0x03/0x10)' }
+            ]
+        };
+
+        function validateAddress(address) {
+            if (address.length > 9) return false;
+            const hexMatch = address.match(/^0x([0-9A-Fa-f]+)$/);
+            if (!hexMatch) return false;
+            return true;
+        }
+
+        function updateCharCounter(inputId, counterId, maxLength) {
+            const input = document.getElementById(inputId);
+            const counter = document.getElementById(counterId);
+            const length = input.value.length;
+            
+            counter.textContent = `${length}/${maxLength} caracteres`;
+            
+            if (length > maxLength * 0.9) {
+                counter.classList.add('warning');
+                counter.classList.remove('error');
+            }
+            if (length === maxLength) {
+                counter.classList.add('error');
+                counter.classList.remove('warning');
+            }
+            if (length < maxLength * 0.9) {
+                counter.classList.remove('warning', 'error');
+            }
+        }
+
+        function validateNumSlave() {
+            const input = document.getElementById('numSlave');
+            let value = parseInt(input.value);
+            
+            if (isNaN(value) || value < 0) {
+                input.value = 0;
+            } else if (value > 255) {
+                input.value = 255;
+            }
+        }
+
+        function getModeOptionsHTML(rw, currentMode) {
+            const options = modeOptions[rw] || modeOptions[0];
+            return options.map(opt => 
+                `<option value="${opt.value}" ${opt.value === currentMode ? 'selected' : ''}>${opt.label}</option>`
+            ).join('');
+        }
+
+        function addCommand(cmd = null) {
+            if (read_write.length >= 20) {
+                alert('Limite atteinte : Vous ne pouvez pas avoir plus de 20 commandes.');
+                return;
+            }
+            
+            commandCounter++;
+            const defaultCmd = {
+                cmd: cmd ? cmd.cmd : `Nouvelle_Commande_${commandCounter}`,
+                adress: cmd ? cmd.adress : "0x0000",
+                nb: cmd ? cmd.nb : 1,
+                mode: cmd ? cmd.mode : 0,
+                type: cmd ? cmd.type : "ana",
+                rw: cmd ? cmd.rw : 1
+            };
+            
+            if (defaultCmd.cmd.length > 31) {
+                defaultCmd.cmd = defaultCmd.cmd.substring(0, 31);
+            }
+            
+            read_write.push(defaultCmd);
+            renderread_write();
+            updateJSON();
+            updateCommandCounter();
+        }
+
+        function removeCommand(index) {
+            read_write.splice(index, 1);
+            renderread_write();
+            updateJSON();
+            updateCommandCounter();
+        }
+
+        function updateModeOptions(index, newRw) {
+            read_write[index].rw = newRw;
+            read_write[index].mode = 0;
+            renderread_write();
+            updateJSON();
+        }
+
+        function renderread_write() {
+            const container = document.getElementById('read_writeContainer');
+            container.innerHTML = '';
+            
+            read_write.forEach((cmd, index) => {
+                const commandDiv = document.createElement('div');
+                commandDiv.className = 'command-item fade-in';
+                commandDiv.innerHTML = `
+                    <div class="command-header-inner">
+                        <div class="command-number">${index + 1}</div>
+                        <button class="delete-btn" onclick="removeCommand(${index})">Supprimer</button>
+                    </div>
+                    <div class="command-fields">
+                        <div class="form-group">
+                            <label>Commande:</label>
+                            <input type="text" value="${cmd.cmd}" maxlength="31" 
+                                   oninput="updateCommandChar(${index}, this)" 
+                                   onchange="updateCommand(${index}, 'cmd', this.value)">
+                            <div class="char-counter" id="cmdCounter${index}">${cmd.cmd.length}/31 caracteres</div>
+                        </div>
+                        <div class="form-group">
+                            <label>Adresse:</label>
+                            <input type="text" value="${cmd.adress}" maxlength="9"
+                                   oninput="validateAddressInput(${index}, this)"
+                                   onchange="updateCommand(${index}, 'adress', this.value)">
+                        </div>
+                        <div class="form-group">
+                            <label>Nombre:</label>
+                            <select onchange="updateCommand(${index}, 'nb', parseInt(this.value))">
+                                <option value="1" ${cmd.nb === 1 ? 'selected' : ''}>1</option>
+                                <option value="2" ${cmd.nb === 2 ? 'selected' : ''}>2</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Direction:</label>
+                            <select onchange="updateModeOptions(${index}, parseInt(this.value))">
+                                <option value="0" ${cmd.rw === 0 ? 'selected' : ''}>Lecture</option>
+                                <option value="1" ${cmd.rw === 1 ? 'selected' : ''}>Ecriture</option>
+                                <option value="2" ${cmd.rw === 2 ? 'selected' : ''}>Lecture/Ecriture</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Mode:</label>
+                            <select onchange="updateCommand(${index}, 'mode', parseInt(this.value))">
+                                ${getModeOptionsHTML(cmd.rw, cmd.mode)}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Type:</label>
+                            <select onchange="updateCommand(${index}, 'type', this.value)">
+                                <option value="ana" ${cmd.type === 'ana' ? 'selected' : ''}>Analogique</option>
+                                <option value="io" ${cmd.type === 'io' ? 'selected' : ''}>Entr&ecute;e/Sortie</option>
+                            </select>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(commandDiv);
+            });
+            
+            updateCommandCounter();
+        }
+
+        function updateCommandChar(index, input) {
+            const counter = document.getElementById(`cmdCounter${index}`);
+            const length = input.value.length;
+            counter.textContent = `${length}/31 caracteres`;
+            
+            if (length > 27) {
+                counter.classList.add('warning');
+            } else {
+                counter.classList.remove('warning');
+            }
+            if (length === 31) {
+                counter.classList.add('error');
+            } else {
+                counter.classList.remove('error');
+            }
+        }
+
+        function validateAddressInput(index, input) {
+            const value = input.value.toUpperCase();
+            
+            if (value.length > 9) {
+                input.classList.add('invalid');
+                return;
+            }
+            
+            if (!value.startsWith('0X')) {
+                input.classList.add('invalid');
+                return;
+            }
+            
+            const hexPart = value.substring(2);
+            if (!/^[0-9A-F]*$/.test(hexPart)) {
+                input.classList.add('invalid');
+                return;
+            }
+            
+            input.classList.remove('invalid');
+        }
+
+        function updateCommand(index, field, value) {
+            if (field === 'adress') {
+                if (!validateAddress(value)) {
+                    return;
+                }
+            }
+            read_write[index][field] = value;
+            updateJSON();
+        }
+
+        function updateCommandCounter() {
+            const counter = document.getElementById('commandCounter');
+            const addBtn = document.getElementById('addCommandBtn');
+            
+            counter.textContent = `(${read_write.length}/20)`;
+            
+            if (read_write.length >= 20) {
+                addBtn.disabled = true;
+                counter.style.color = '#e74c3c';
+            } else {
+                addBtn.disabled = false;
+                counter.style.color = read_write.length > 15 ? '#f39c12' : 'rgba(255,255,255,0.8)';
+            }
+        }
+
+        function updateJSON() {
+            const config = {
+                name: document.getElementById('name').value,
+                numSlave: parseInt(document.getElementById('numSlave').value),
+                typeConvertion: parseInt(document.getElementById('typeConvertion').value),
+                freq_read: parseInt(document.getElementById('freq_read').value),
+                read_write: read_write
+            };
+            
+            const jsonString = JSON.stringify(config, null, 4);
+            document.getElementById('jsonOutput').value = jsonString;
+        }
+
+        function downloadJSON() {
+            const jsonContent = document.getElementById('jsonOutput').value;
+            const filename = document.getElementById('name').value.replace(/\s+/g, '_') + '.json';
+            
+            const blob = new Blob([jsonContent], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function copyJSON() {
+            const jsonOutput = document.getElementById('jsonOutput');
+            jsonOutput.select();
+            document.execCommand('copy');
+            
+            const btn = event.target;
+            const originalText = btn.textContent;
+            btn.textContent = 'Copie!';
+            btn.style.background = '#27ae60';
+            setTimeout(() => {
+                btn.textContent = originalText;
+                btn.style.background = '';
+            }, 2000);
+        }
+
+        function importJSON() {
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+            
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const config = JSON.parse(e.target.result);
+                    
+                    if (config.name) {
+                        let name = config.name;
+                        if (name.length > 31) {
+                            name = name.substring(0, 31);
+                        }
+                        document.getElementById('name').value = name;
+                        updateCharCounter('name', 'nameCounter', 31);
+                    }
+                    
+                    if (config.numSlave !== undefined) {
+                        let numSlave = parseInt(config.numSlave);
+                        if (numSlave < 0) numSlave = 0;
+                        if (numSlave > 255) numSlave = 255;
+                        document.getElementById('numSlave').value = numSlave;
+                    }
+                    
+                    if (config.typeConvertion !== undefined) document.getElementById('typeConvertion').value = config.typeConvertion;
+                    if (config.freq_read !== undefined) document.getElementById('freq_read').value = config.freq_read;
+                    
+                    if (config.conver !== undefined && config.typeConvertion === undefined) {
+                        document.getElementById('typeConvertion').value = config.conver;
+                    }
+                    
+                    if (config.read_write && Array.isArray(config.read_write)) {
+                        read_write = [];
+                        
+                        const read_writeToImport = config.read_write.slice(0, 20);
+                        if (config.read_write.length > 20) {
+                            alert(`Attention : Le fichier contient ${config.read_write.length} commandes. Seules les 20 premieres ont ete importees.`);
+                        }
+                        
+                        read_writeToImport.forEach(cmd => {
+                            let cmdName = cmd.cmd || 'Commande_Importee';
+                            if (cmdName.length > 31) {
+                                cmdName = cmdName.substring(0, 31);
+                            }
+                            
+                            let address = cmd.adress || '0x0000';
+                            if (!validateAddress(address)) {
+                                address = '0x0000';
+                            }
+                            
+                            const validatedCmd = {
+                                cmd: cmdName,
+                                adress: address,
+                                nb: (cmd.nb === 1 || cmd.nb === 2) ? cmd.nb : 1,
+                                mode: (cmd.mode >= 0 && cmd.mode <= 3) ? cmd.mode : 0,
+                                type: (cmd.type === 'ana' || cmd.type === 'io') ? cmd.type : 'ana',
+                                rw: (cmd.rw >= 0 && cmd.rw <= 2) ? cmd.rw : 0
+                            };
+                            read_write.push(validatedCmd);
+                        });
+                        
+                        renderread_write();
+                        updateJSON();
+                        updateCommandCounter();
+                        
+                        const importBtn = document.querySelector('button[onclick="document.getElementById(\'fileInput\').click()"]');
+                        if (importBtn) {
+                            const originalText = importBtn.textContent;
+                            importBtn.textContent = 'Importe!';
+                            importBtn.style.background = '#27ae60';
+                            setTimeout(() => {
+                                importBtn.textContent = originalText;
+                                importBtn.style.background = '';
+                            }, 2000);
+                        }
+                    } else {
+                        throw new Error('Format de fichier invalide: aucune commande trouvee');
+                    }
+                    
+                } catch (error) {
+                    alert('Erreur lors de l\'importation du fichier:\n' + error.message + '\n\nVeuillez verifier que le fichier est un JSON valide au format Modbus.');
+                }
+            };
+            
+            reader.readAsText(file);
+            fileInput.value = '';
+        }
+
+        document.getElementById('name').addEventListener('input', function() {
+            updateCharCounter('name', 'nameCounter', 31);
+            updateJSON();
+        });
+        
+        document.getElementById('numSlave').addEventListener('input', function() {
+            validateNumSlave();
+            updateJSON();
+        });
+        
+        document.getElementById('typeConvertion').addEventListener('change', updateJSON);
+        document.getElementById('freq_read').addEventListener('input', updateJSON);
+
+        updateJSON();
+        updateCommandCounter();
+        updateCharCounter('name', 'nameCounter', 31);
+        addCommand();
+    </script>
+</body>
+</html>

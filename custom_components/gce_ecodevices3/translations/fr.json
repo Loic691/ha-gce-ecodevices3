@@ -1,0 +1,68 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Cet appareil est déjà configuré.",
+      "reauth_successful": "La nouvelle clé API a été enregistrée.",
+      "reconfigure_successful": "La nouvelle adresse a été enregistrée.",
+      "wrong_device": "L'appareil à cette adresse n'est pas celui qui a été configuré (adresse MAC différente)."
+    },
+    "error": {
+      "cannot_connect": "Impossible de joindre l'appareil. Vérifiez l'adresse, le port et le réseau.",
+      "invalid_auth": "L'appareil a refusé la clé API.",
+      "invalid_host": "Ce n'est pas un nom d'hôte ou une adresse IP valide.",
+      "invalid_response": "L'appareil a répondu, mais pas comme un EcoDevices 3. Vérifiez l'adresse et la version du firmware."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "api_key": "Clé API"
+        },
+        "data_description": {
+          "api_key": "Une clé créée dans l'interface web de l'EcoDevices 3."
+        },
+        "description": "{name} ({host}) a refusé la clé API enregistrée. Saisissez une clé valide.",
+        "title": "Clé API refusée"
+      },
+      "reconfigure": {
+        "data": {
+          "host": "Hôte",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Nom d'hôte ou adresse IP de l'EcoDevices 3.",
+          "port": "Port HTTP de l'interface web (80 sauf si vous l'avez changé)."
+        },
+        "description": "Changez l'adresse de {name}. Ce doit être le même appareil.",
+        "title": "Changer l'adresse"
+      },
+      "user": {
+        "data": {
+          "api_key": "Clé API",
+          "host": "Hôte",
+          "port": "Port"
+        },
+        "data_description": {
+          "api_key": "Une clé créée dans l'interface web de l'EcoDevices 3.",
+          "host": "Nom d'hôte ou adresse IP de l'EcoDevices 3.",
+          "port": "Port HTTP de l'interface web (80 sauf si vous l'avez changé)."
+        },
+        "description": "Saisissez l'adresse de votre GCE EcoDevices 3 et l'une de ses clés API.",
+        "title": "Connexion à l'EcoDevices 3"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Impossible de joindre l'EcoDevices 3."
+    },
+    "invalid_auth": {
+      "message": "L'EcoDevices 3 a refusé la clé API."
+    },
+    "invalid_response": {
+      "message": "L'EcoDevices 3 a envoyé une réponse inattendue."
+    },
+    "wrong_device": {
+      "message": "L'appareil à l'adresse configurée n'est pas celui qui a été installé (adresse MAC différente)."
+    }
+  }
+}

@@ -21,6 +21,10 @@ from custom_components.gce_ecodevices3.models import LoggerConfig, LoggerKind, L
 
 from .conftest import API_KEY, FakeEd3, http_response, load_fixture
 
+# These tests talk to a fake device on 127.0.0.1; Home Assistant's test plugin
+# blocks every socket unless a test asks for them.
+pytestmark = pytest.mark.usefixtures("socket_enabled")
+
 DAY = datetime(2026, 12, 22, tzinfo=UTC)
 LOG_PATH = "/api/object/core_logger/851979"
 DOUBLE_RESPONSE = load_fixture("filter_logs_double_response.http")
