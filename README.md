@@ -6,7 +6,11 @@
 
 **Local, cloud-free** Home Assistant integration for the GCE Electronics EcoDevices 3 energy monitor: clamp inputs, Linky teleinformation, counters, relays and X-8R extensions, straight from the device's own API.
 
-Product information and pictures: [GCE Electronics](https://www.gce-electronics.com).
+<p align="center">
+  <a href="https://shop.gce-electronics.com/fr/gestionnaires-d-energie/2120-gestion-energie-ecodevices-3-3760309690742.html"><img src="https://shop.gce-electronics.com/1324-large_default/gestion-energie-ecodevices-3.jpg" alt="GCE EcoDevices 3" width="360"></a>
+</p>
+
+Picture and product information: [GCE Electronics](https://www.gce-electronics.com). The picture is displayed from the manufacturer's website and is not part of this repository.
 
 ---
 

@@ -80,7 +80,11 @@ rules:
   exception-translations: done
   icon-translations: done
   reconfiguration-flow: done
-  repair-issues: todo
+  repair-issues:
+    status: exempt
+    comment: |
+      Nothing needs a repair by the user: a refused API key starts a
+      reauthentication, and a changed address is found again by itself.
   stale-devices: done
 
   # Platinum
