@@ -27,6 +27,14 @@ Product information and pictures: [GCE Electronics](https://www.gce-electronics.
 ## ⚠ Project Status
 
 - Developed and tested against firmware **1.4.0** (web interface 1.4.1) on a single-phase installation with a Linky meter in standard mode.
+- GCE products tested on real hardware:
+
+  | Product | Status |
+  |---|---|
+  | EcoDevices 3 | Tested |
+  | X-8R relay extension | Tested (detection, relay states and commands) |
+  | Other extensions (X-4FP, X-Display…) | Not supported yet |
+
 - Historic teleinformation mode is implemented from the documentation only; it has not been tested on a real meter.
 - Written against the Home Assistant integration quality scale, up to Platinum, as a specification. A custom integration cannot receive an official badge.
 - Bug reports and pull requests are welcome in the [issue tracker](https://github.com/Loic691/ha-gce-ecodevices3/issues).

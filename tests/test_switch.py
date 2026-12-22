@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 import pytest
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.gce_ecodevices3.api import EcoDevices3ConnectionError
 from custom_components.gce_ecodevices3.const import DOMAIN
+from custom_components.gce_ecodevices3.switch import COMMAND_HOLD
 
 from .ha_common import MAC, X8R_PATH, ed3_payload, mock_entry, patch_system_info, payload_of
 
@@ -135,14 +138,24 @@ async def test_failed_command(hass: HomeAssistant) -> None:
     assert state.state == STATE_OFF
 
 
-async def test_device_without_extension(hass: HomeAssistant) -> None:
+async def test_device_without_extension(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     """Without extension only the relays of the device exist, and it is not asked again."""
     await setup(hass, routes={X8R_PATH: []})
     registry = er.async_get(hass)
     assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_x8r_0_relay_1") is None
     with patch_system_info(routes={X8R_PATH: AssertionError("not asked")}) as device:
         await call(hass, "turn_on", "relay_1")
-    assert device.commands == ["/api/object/ed3/0/SetOnR/1"]
+        assert device.commands == ["/api/object/ed3/0/SetOnR/1"]
+        # The device still says off: the state asked for is shown for a while...
+        state = hass.states.get(entity_id(hass, "relay_1"))
+        assert state is not None
+        assert state.state == STATE_ON
+        # ... then what the device says, when it never confirms.
+        freezer.tick(timedelta(seconds=COMMAND_HOLD + 1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
     state = hass.states.get(entity_id(hass, "relay_1"))
     assert state is not None
     assert state.state == STATE_OFF
@@ -176,3 +189,15 @@ async def test_relay_no_longer_reported(hass: HomeAssistant) -> None:
         state = hass.states.get(entity_id(hass, key))
         assert state is not None
         assert state.state == STATE_UNAVAILABLE
+
+
+async def test_entry_unloaded_while_waiting(hass: HomeAssistant) -> None:
+    """Unloading right after a command leaves nothing pending."""
+    entry = await setup(hass)
+    with patch_system_info():
+        await call(hass, "turn_on", "relay_1")
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+    state = hass.states.get(entity_id(hass, "relay_1"))
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE

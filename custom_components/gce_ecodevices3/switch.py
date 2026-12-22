@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any, override
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from .api import EcoDevices3Error
 from .const import DOMAIN
@@ -17,6 +18,10 @@ from .models import Relay, X8RExtension
 
 # Commands are sent to the device one at a time.
 PARALLEL_UPDATES = 1
+
+# The device may still report the previous state right after a command: the state
+# asked for is shown until the device confirms it, at most this long, in seconds.
+COMMAND_HOLD = 6.0
 
 
 async def async_setup_entry(
@@ -56,6 +61,8 @@ class RelaySwitch(EcoDevices3Entity, SwitchEntity):
         self._extension = None if extension is None else extension.index
         self._attr_translation_key = "relay"
         self._attr_translation_placeholders = {"name": relay.name or f"Relay {relay.number}"}
+        self._asked: bool | None = None
+        self._stop_holding: CALLBACK_TYPE | None = None
 
     def _relay(self) -> Relay | None:
         """Return the relay as last reported, ``None`` when it is no longer reported."""
@@ -77,7 +84,40 @@ class RelaySwitch(EcoDevices3Entity, SwitchEntity):
     def is_on(self) -> bool | None:
         """Return the state reported by the device, unknown when it did not send it."""
         relay = self._relay()
-        return None if relay is None else relay.is_on
+        # A relay no longer reported is unavailable: its state is not shown.
+        if relay is None or self._asked is not None:
+            return self._asked
+        return relay.is_on
+
+    @callback
+    def _forget_command(self, *_: Any) -> None:
+        """Stop showing the state asked for: the device is the reference again."""
+        self._asked = None
+        if self._stop_holding is not None:
+            self._stop_holding()
+            self._stop_holding = None
+
+    @callback
+    def _command_expired(self, *_: Any) -> None:
+        """Show what the device says when it never confirmed the command."""
+        self._stop_holding = None
+        self._forget_command()
+        self.async_write_ha_state()
+
+    @callback
+    @override
+    def _handle_coordinator_update(self) -> None:
+        """Drop the state asked for as soon as the device reports it."""
+        relay = self._relay()
+        if relay is None or relay.is_on == self._asked:
+            self._forget_command()
+        super()._handle_coordinator_update()
+
+    @override
+    async def async_will_remove_from_hass(self) -> None:
+        """Cancel what is pending."""
+        self._forget_command()
+        await super().async_will_remove_from_hass()
 
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -90,7 +130,7 @@ class RelaySwitch(EcoDevices3Entity, SwitchEntity):
         await self._async_set(on=False)
 
     async def _async_set(self, *, on: bool) -> None:
-        """Send the command, then read the device again to show its real state."""
+        """Send the command, show the state asked for, then read the device again."""
         client = self.coordinator.client
         try:
             if self._extension is None:
@@ -101,4 +141,8 @@ class RelaySwitch(EcoDevices3Entity, SwitchEntity):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="command_failed"
             ) from err
+        self._forget_command()
+        self._asked = on
+        self._stop_holding = async_call_later(self.hass, COMMAND_HOLD, self._command_expired)
+        self.async_write_ha_state()
         await self.coordinator.async_refresh()
