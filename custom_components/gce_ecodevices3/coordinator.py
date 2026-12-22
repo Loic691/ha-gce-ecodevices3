@@ -25,6 +25,7 @@ from .models import (
     LoggerConfig,
     LoggerState,
     SystemInfo,
+    Tariff,
     TicConfig,
     TicData,
     X8RExtension,
@@ -58,6 +59,8 @@ class EcoDevices3Data:
     """X-8R relay extensions, empty when the device has none."""
     logger_states: dict[int, LoggerState]
     """State of the counters, keyed by counter identifier."""
+    tariffs: dict[int, Tariff]
+    """Tariffs entered on the device, keyed by tariff identifier."""
 
 
 class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
@@ -102,6 +105,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self._loggers_known = False
         self._tic_config: TicConfig | None = None
         self._logger_states: dict[int, LoggerState] = {}
+        self._tariffs: dict[int, Tariff] = {}
         self._next_slow = 0.0
         self._has_x8r: bool | None = None
 
@@ -118,6 +122,8 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
                 self._tic_config = await self.client.async_get_tic_config()
                 if self.loggers:
                     self._logger_states = await self.client.async_get_logger_states()
+                    # Tariffs only price counters: a device without one is not asked.
+                    self._tariffs = await self.client.async_get_tariffs()
                 self._next_slow = now + LOGGERS_INTERVAL.total_seconds()
             ed3 = await self.client.async_get_ed3()
             tic = await self.client.async_get_tic() if self._tic_config else None
@@ -142,6 +148,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             tic_config=self._tic_config,
             x8r=x8r,
             logger_states=self._logger_states,
+            tariffs=self._tariffs,
         )
 
     async def _async_look_for_device(self) -> None:

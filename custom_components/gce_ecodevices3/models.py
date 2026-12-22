@@ -20,6 +20,16 @@ class LoggerUnit(IntEnum):
     LITER = 1
 
 
+class TariffUnit(IntEnum):
+    """What a tariff prices, as configured on the device.
+
+    Only the price of one kWh is known for sure: the other codes sent by the
+    device do not match its documentation.
+    """
+
+    KILO_WATT_HOUR = 1
+
+
 class LoggerKind(StrEnum):
     """Kind of a counter, derived from its predefined position."""
 
@@ -183,6 +193,23 @@ class LoggerState:
     """Average over the current 5 minute window."""
     maximum: float | None
     minimum: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Tariff:
+    """One tariff entered on the device."""
+
+    tariff_id: int
+    name: str | None
+    value: float | None
+    """Price of one unit, in hundredths of a euro cent."""
+    unit: TariffUnit | None
+    """``None`` when the device does not say what the tariff prices."""
+
+    @property
+    def position(self) -> int:
+        """Position of the tariff on the device, starting at 0."""
+        return self.tariff_id & _INDEX_MASK
 
 
 @dataclass(frozen=True, slots=True)

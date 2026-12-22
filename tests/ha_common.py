@@ -40,6 +40,7 @@ TIC_CONFIG_PATH = "/api/object/tic"
 LOGGERS_PATH = "/api/object/core_logger"
 LOGGER_STATES = (LOGGERS_PATH, "filter_state")
 X8R_PATH = "/api/ebx/x8r"
+TARIFFS_PATH = "/api/object/tarif"
 
 _FIXTURES: dict[str | tuple[str, str], str] = {
     ED3_PATH: "ed3.json",
@@ -48,6 +49,7 @@ _FIXTURES: dict[str | tuple[str, str], str] = {
     LOGGERS_PATH: "loggers_config.json",
     LOGGER_STATES: "loggers_state.json",
     X8R_PATH: "x8r.json",
+    TARIFFS_PATH: "tariffs.json",
 }
 
 

@@ -29,6 +29,7 @@ from .ha_common import (
     LOGGER_STATES,
     LOGGERS_PATH,
     MAC,
+    TARIFFS_PATH,
     TIC_CONFIG_PATH,
     TIC_PATH,
     X8R_PATH,
@@ -107,7 +108,7 @@ async def test_single_device(hass: HomeAssistant) -> None:
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters, 1 water flow
-    assert len(entities) == 6 + 8 * 4 + 51 + 21 * 2 + 1 + 2
+    assert len(entities) == 6 + 8 * 4 + 51 + 21 * 2 + 11 + 1 + 2
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -330,7 +331,7 @@ async def test_device_without_tic(hass: HomeAssistant) -> None:
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 3 + 8 * 4 + 21 * 2 + 1 + SWITCHES
+        == 3 + 8 * 4 + 21 * 2 + 11 + 1 + SWITCHES
     )
 
 
@@ -403,6 +404,41 @@ async def test_logger_costs(hass: HomeAssistant, freezer: FrozenDateTimeFactory)
     cost = hass.states.get(entity_id(hass, "logger_11_cost"))
     assert cost is not None
     assert cost.state == STATE_UNKNOWN
+
+
+async def test_tariffs_are_disabled_by_default(hass: HomeAssistant) -> None:
+    """Only tariffs per kWh get a sensor, and it starts disabled."""
+    await setup(hass)
+    assert disabled(hass, "tariff_2")
+    registry = er.async_get(hass)
+    # Tariffs whose unit the device does not state clearly get no sensor.
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tariff_0") is None
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tariff_12") is None
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_tariffs(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A tariff per kWh is reported in euros."""
+    tariffs = payload_of(TARIFFS_PATH)
+    tariffs[3]["name"] = ""
+    await setup(hass, routes={TARIFFS_PATH: tariffs})
+
+    price = hass.states.get(entity_id(hass, "tariff_2"))
+    assert price is not None
+    assert float(price.state) == pytest.approx(0.1344)
+    assert price.attributes["unit_of_measurement"] == "EUR/kWh"
+    assert price.attributes["friendly_name"] == "ECODEVICES3 HC tariff"
+    nameless = hass.states.get(entity_id(hass, "tariff_3"))
+    assert nameless is not None
+    assert nameless.attributes["friendly_name"] == "ECODEVICES3 4 tariff"
+
+    tariffs[2]["value"] = None
+    del tariffs[3]
+    await refresh(hass, freezer, routes={TARIFFS_PATH: tariffs}, delay=LOGGERS_INTERVAL)
+    for key in ("tariff_2", "tariff_3"):
+        price = hass.states.get(entity_id(hass, key))
+        assert price is not None
+        assert price.state == STATE_UNKNOWN
 
 
 async def test_loggers_without_unit_or_name(hass: HomeAssistant) -> None:

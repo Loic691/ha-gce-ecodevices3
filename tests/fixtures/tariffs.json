@@ -1,0 +1,114 @@
+[
+  {
+    "_id": 1114112,
+    "name": "Tarif Elec",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 2
+  },
+  {
+    "_id": 1114113,
+    "name": "BASE",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114114,
+    "name": "HC",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 1344,
+    "tarif": 1
+  },
+  {
+    "_id": 1114115,
+    "name": "HP",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 1787,
+    "tarif": 1
+  },
+  {
+    "_id": 1114116,
+    "name": "EJP Normal",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114117,
+    "name": "EJP Pointe",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114118,
+    "name": "BLEU HC",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114119,
+    "name": "BLEU HP",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114120,
+    "name": "BLANC HC",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114121,
+    "name": "BLANC HP",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114122,
+    "name": "ROUGE HC",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114123,
+    "name": "ROUGE HP",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 1
+  },
+  {
+    "_id": 1114124,
+    "name": "Tarif Eau",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 40,
+    "tarif": 3
+  },
+  {
+    "_id": 1114125,
+    "name": "Tarif Gaz",
+    "errorStatus": "0x0000",
+    "mode": 0,
+    "value": 0,
+    "tarif": 4
+  }
+]

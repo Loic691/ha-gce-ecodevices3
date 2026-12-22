@@ -97,6 +97,9 @@
       "pulse_flow": {
         "name": "Débit {name}"
       },
+      "tariff": {
+        "name": "Tarif {name}"
+      },
       "tic_apparent_power": {
         "name": "TIC {label} puissance apparente"
       },

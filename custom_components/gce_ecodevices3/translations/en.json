@@ -97,6 +97,9 @@
       "pulse_flow": {
         "name": "{name} flow"
       },
+      "tariff": {
+        "name": "{name} tariff"
+      },
       "tic_apparent_power": {
         "name": "TIC {label} apparent power"
       },

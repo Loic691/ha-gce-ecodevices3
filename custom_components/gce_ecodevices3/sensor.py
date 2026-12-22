@@ -29,7 +29,15 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator, EcoDevices3Data
 from .entity import EcoDevices3Entity
-from .models import LoggerConfig, LoggerKind, LoggerUnit, Pulse, TicConfig, Tore
+from .models import (
+    LoggerConfig,
+    LoggerKind,
+    LoggerUnit,
+    Pulse,
+    Tariff,
+    TicConfig,
+    Tore,
+)
 
 # The coordinator reads the device once for every entity.
 PARALLEL_UPDATES = 0
@@ -37,6 +45,8 @@ PARALLEL_UPDATES = 0
 _ML_PER_L: Final = 1000
 _CENTS_PER_EURO: Final = 100
 _EURO: Final = "EUR"
+# The device stores a price in hundredths of a euro cent.
+_TARIFF_UNITS_PER_EURO: Final = 10000
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -249,6 +259,11 @@ async def async_setup_entry(
         LoggerCostSensor(coordinator, logger)
         for logger in coordinator.loggers
         if logger.unit is not None
+    )
+    entities.extend(
+        TariffSensor(coordinator, tariff)
+        for tariff in coordinator.data.tariffs.values()
+        if tariff.unit is not None
     )
     water = {logger.logger_id for logger in coordinator.loggers if logger.unit is LoggerUnit.LITER}
     entities.extend(
@@ -684,6 +699,33 @@ class LoggerCostSensor(EcoDevices3Entity, SensorEntity):
         if state is None or state.price_index is None or state.price_index < 0:
             return None
         return state.price_index / _CENTS_PER_EURO
+
+
+class TariffSensor(EcoDevices3Entity, SensorEntity):
+    """The price of one kWh entered on the device."""
+
+    _attr_translation_key = "tariff"
+    _attr_native_unit_of_measurement = f"{_EURO}/{UnitOfEnergy.KILO_WATT_HOUR}"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 4
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, coordinator: EcoDevices3Coordinator, tariff: Tariff) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, f"tariff_{tariff.position}")
+        self._tariff_id = tariff.tariff_id
+        self._attr_translation_placeholders = {
+            "name": tariff.name or f"{tariff.position + 1}",
+        }
+
+    @property
+    @override
+    def native_value(self) -> float | None:
+        """Return the price in euros per kWh."""
+        tariff = self.coordinator.data.tariffs.get(self._tariff_id)
+        if tariff is None or tariff.value is None or tariff.value < 0:
+            return None
+        return tariff.value / _TARIFF_UNITS_PER_EURO
 
 
 class PulseFlowSensor(EcoDevices3Entity, SensorEntity):

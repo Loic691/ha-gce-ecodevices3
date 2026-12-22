@@ -68,6 +68,8 @@ Every counter of the device becomes an ever-increasing index, usable in the Ener
 
 Each counter also gets a **cost** sensor in euros. The EcoDevices 3 computes it itself from the tariffs entered in **Configuration > Tarif** (in hundredths of a cent: `1344` for 13.44 cents per kWh) and from the tariff linked to the counter; the integration only reports that running total, to the cent. With the tariff mode left on automatic, the device follows the tariff period announced by the meter. A cost sensor is disabled by default while the counter has never cost anything. Checked on electricity counters; water and gas costs were not tried on a real device.
 
+Each tariff priced per kWh on the device also gets a sensor in EUR/kWh, disabled by default. Water and gas tariffs get none: the unit the device reports for them could not be checked.
+
 A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3, in **Configuration > Entrées > Impulsions**: the value entered there is the volume in litres counted for one pulse, and must match your meter (`1` for one pulse per litre, `10` for one pulse per 10 litres, `0.1` for one pulse per 100 millilitres).
 
 ### 🎚 Relays and X-8R extensions
@@ -88,9 +90,9 @@ English and French.
 
 ## 📦 Installation
 
-### Via the Home Assistant store (recommended)
+### Via the Home Assistant Marketplace (recommended)
 
-1. Open the store in Home Assistant and add this repository as a custom repository, category **Integration**:
+1. Open the Marketplace in Home Assistant and add this repository as a custom repository, category **Integration**:
    `https://github.com/Loic691/ha-gce-ecodevices3`
 2. Install **GCE EcoDevices 3**.
 3. Restart Home Assistant if asked to.
@@ -103,7 +105,7 @@ English and French.
 ### Removal
 
 1. In **Settings → Devices & services**, open **GCE EcoDevices 3** and delete the entry.
-2. Remove the integration from the store, or delete the `custom_components/gce_ecodevices3` folder.
+2. Remove the integration from the Marketplace, or delete the `custom_components/gce_ecodevices3` folder.
 3. Restart Home Assistant.
 
 ## ⚙ Configuration
@@ -129,7 +131,7 @@ The device is identified by its **MAC address**, not by its IP address. It works
 
 ### About automatic discovery
 
-The EcoDevices 3 does not announce itself with the standard mDNS or SSDP protocols. It only answers a non-standard search protocol (UDP port 30303) that comes with its network chip. Consequences:
+The EcoDevices 3 does not announce itself with the standard mDNS or SSDP protocols. It only answers a non-standard search protocol on UDP port 30303: the announce protocol of the Microchip TCP/IP stack, the one the "Microchip TCP/IP Discoverer" tool uses. Its MAC address also starts with the Microchip prefix `00:04:A3`. Consequences:
 
 - searching from **Add integration** works in every case, as long as Home Assistant and the device are on the same network segment;
 - the automatic **Discovered** card relies on Home Assistant's own network watch, which only notices devices that have a name on your network. That is usually the case for a device using DHCP, and usually not for a device with a fixed address set on the device itself.

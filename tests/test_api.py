@@ -17,7 +17,12 @@ from custom_components.gce_ecodevices3.api import (
     EcoDevices3Error,
     EcoDevices3ResponseError,
 )
-from custom_components.gce_ecodevices3.models import LoggerConfig, LoggerKind, LoggerUnit
+from custom_components.gce_ecodevices3.models import (
+    LoggerConfig,
+    LoggerKind,
+    LoggerUnit,
+    TariffUnit,
+)
 
 from .conftest import API_KEY, FakeEd3, http_response, load_fixture
 
@@ -283,6 +288,33 @@ async def test_logger_states_never_default_to_zero(
     assert list(states) == [851979]
     assert states[851979].index is None
     assert states[851979].average is None
+
+
+async def test_tariffs(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """Tariffs are keyed by identifier; only a price per kWh has a known unit."""
+    fake_ed3.add_json("/api/object/tarif", "tariffs.json", status=202)
+
+    tariffs = await client.async_get_tariffs()
+
+    assert len(tariffs) == 14
+    off_peak = tariffs[1114114]
+    assert (off_peak.name, off_peak.position, off_peak.value) == ("HC", 2, 1344)
+    assert off_peak.unit is TariffUnit.KILO_WATT_HOUR
+    assert tariffs[1114124].unit is None
+
+
+async def test_tariffs_tolerate_other_shapes(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """A tariff without identifier is skipped, an unusable price stays unknown."""
+    fake_ed3.add(
+        "/api/object/tarif",
+        http_response([{"name": "lost"}, {"_id": 1114113, "value": "oops", "tarif": 1}], 202),
+    )
+
+    tariffs = await client.async_get_tariffs()
+
+    assert list(tariffs) == [1114113]
+    assert tariffs[1114113].value is None
+    assert tariffs[1114113].name is None
 
 
 async def test_daily_log_retries_the_double_response(

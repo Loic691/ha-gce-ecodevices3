@@ -1,0 +1,87 @@
+{
+  "entity": {
+    "sensor": {
+      "error_status": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "pulse_flow": {
+        "default": "mdi:water-pump"
+      },
+      "tic_corrupted_frames": {
+        "default": "mdi:message-alert-outline"
+      },
+      "tic_day_number": {
+        "default": "mdi:calendar-today"
+      },
+      "tic_delivery_point": {
+        "default": "mdi:identifier"
+      },
+      "tic_error_status": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "tic_message": {
+        "default": "mdi:message-text-outline"
+      },
+      "tic_meter_address": {
+        "default": "mdi:identifier"
+      },
+      "tic_mobile_peak_end": {
+        "default": "mdi:clock-end"
+      },
+      "tic_mobile_peak_start": {
+        "default": "mdi:clock-start"
+      },
+      "tic_mode": {
+        "default": "mdi:meter-electric-outline"
+      },
+      "tic_next_day_number": {
+        "default": "mdi:calendar-arrow-right"
+      },
+      "tic_other": {
+        "default": "mdi:tag-outline"
+      },
+      "tic_relay": {
+        "default": "mdi:electric-switch"
+      },
+      "tic_status_register": {
+        "default": "mdi:numeric"
+      },
+      "tic_tariff": {
+        "default": "mdi:clock-time-eight-outline"
+      },
+      "tic_tariff_calendar": {
+        "default": "mdi:calendar-clock"
+      },
+      "tic_tariff_number": {
+        "default": "mdi:counter"
+      },
+      "tic_tempo_today": {
+        "default": "mdi:calendar-today",
+        "state": {
+          "blue": "mdi:circle-slice-2",
+          "red": "mdi:circle-slice-8",
+          "white": "mdi:circle-slice-5"
+        }
+      },
+      "tic_tempo_tomorrow": {
+        "default": "mdi:calendar-arrow-right",
+        "state": {
+          "blue": "mdi:circle-slice-2",
+          "red": "mdi:circle-slice-8",
+          "white": "mdi:circle-slice-5"
+        }
+      },
+      "tic_version": {
+        "default": "mdi:information-outline"
+      }
+    },
+    "switch": {
+      "relay": {
+        "default": "mdi:electric-switch",
+        "state": {
+          "on": "mdi:electric-switch-closed"
+        }
+      }
+    }
+  }
+}

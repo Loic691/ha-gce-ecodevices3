@@ -25,6 +25,8 @@ from .models import (
     Pulse,
     Relay,
     SystemInfo,
+    Tariff,
+    TariffUnit,
     TicConfig,
     TicData,
     Tore,
@@ -353,6 +355,21 @@ class EcoDevices3Client:
                 minimum=_number(payload.get("instMin")),
             )
         return states
+
+    async def async_get_tariffs(self) -> dict[int, Tariff]:
+        """Return the tariffs entered on the device, keyed by tariff identifier."""
+        tariffs: dict[int, Tariff] = {}
+        for payload in _mappings(await self._request("/api/object/tarif")):
+            if (tariff_id := _linked_id(payload.get("_id"))) is None:
+                continue
+            unit = _integer(payload.get("tarif"))
+            tariffs[tariff_id] = Tariff(
+                tariff_id=tariff_id,
+                name=_text(payload.get("name")),
+                value=_number(payload.get("value")),
+                unit=TariffUnit(unit) if unit is not None and unit in TariffUnit else None,
+            )
+        return tariffs
 
     async def async_get_daily_log(self, logger_id: int, start: datetime) -> PeriodLog:
         """Return the hourly consumption of a counter for the day starting at ``start``.
