@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# Raw HTTP exchanges replayed byte for byte by the tests.
+*.http binary
+*.png binary
+*.pdf binary

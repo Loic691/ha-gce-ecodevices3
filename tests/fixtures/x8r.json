@@ -1,0 +1,59 @@
+[
+  {
+    "_id": 4259840,
+    "name": "X8R N°0",
+    "codeExt": "20aa0001",
+    "errorStatus": "0x0000",
+    "pushDelais": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "bConnect": false,
+    "RelayName": [
+      "Relay 1",
+      "Relay 2",
+      "Relay 3",
+      "Relay 4",
+      "Relay 5",
+      "Relay 6",
+      "Relay 7",
+      "Relay 8"
+    ],
+    "LongPush": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "state": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "command": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  }
+]

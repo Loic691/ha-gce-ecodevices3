@@ -1,0 +1,170 @@
+[
+  {
+    "_id": 851968,
+    "name": "Linky",
+    "sourceMesure": 1048576,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851969,
+    "name": "EASF01",
+    "sourceMesure": 1048577,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851970,
+    "name": "EASF02",
+    "sourceMesure": 1048578,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851971,
+    "name": "EASF03",
+    "sourceMesure": 1048579,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851972,
+    "name": "EASF04",
+    "sourceMesure": 1048580,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851973,
+    "name": "EASF05",
+    "sourceMesure": 1048581,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851974,
+    "name": "EASF06",
+    "sourceMesure": 1048582,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851975,
+    "name": "EASF07",
+    "sourceMesure": 1048583,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851976,
+    "name": "EASF08",
+    "sourceMesure": 1048584,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851977,
+    "name": "EASF09",
+    "sourceMesure": 1048585,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851978,
+    "name": "EASF10",
+    "sourceMesure": 1048586,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851979,
+    "name": "Tore 1",
+    "sourceMesure": 11534336,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851980,
+    "name": "Tore 2",
+    "sourceMesure": 11534337,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851981,
+    "name": "Tore 3",
+    "sourceMesure": 11534338,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851982,
+    "name": "Tore 4",
+    "sourceMesure": 11534339,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851983,
+    "name": "Tore 5",
+    "sourceMesure": 11534340,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851984,
+    "name": "Tore 6",
+    "sourceMesure": 11534341,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851985,
+    "name": "Tore 7",
+    "sourceMesure": 11534342,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851986,
+    "name": "Tore 8",
+    "sourceMesure": 11534343,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851987,
+    "name": "Tore 1 injection",
+    "sourceMesure": 11730944,
+    "linkTar": 1114112,
+    "icon": 0,
+    "unit": 0
+  },
+  {
+    "_id": 851993,
+    "name": "Eau",
+    "sourceMesure": 11599872,
+    "linkTar": 1114124,
+    "icon": 0,
+    "unit": 1
+  }
+]

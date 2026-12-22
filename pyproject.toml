@@ -1,0 +1,64 @@
+[project]
+name = "ha-gce-ecodevices3"
+version = "0.0.0"
+description = "Home Assistant custom integration for the GCE Electronics EcoDevices 3"
+license = "Apache-2.0"
+requires-python = ">=3.14.2"
+
+[dependency-groups]
+dev = [
+    "pytest-homeassistant==2026.12.3",
+    "pytest-cov",
+    "mypy",
+    "ruff",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-p no:respx"
+
+[tool.coverage.run]
+source = ["custom_components.gce_ecodevices3"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 95
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+explicit_package_bases = true
+files = ["custom_components", "tests"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "ANN401", # decoded JSON is dynamically typed until it is validated
+    "COM812", # conflicts with the formatter
+    "CPY001", # the license is stated once, in LICENSE and NOTICE
+    "D203",   # incompatible with D211
+    "D213",   # incompatible with D212
+    "EM",     # short, fixed error messages are clearer inline
+    "FBT001", # a relay state is naturally a boolean argument
+    "TC",     # imports stay at module level, as in Home Assistant
+    "TRY003", # short, fixed error messages are clearer inline
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    "S101",    # asserts are the point of tests
+    "PLR2004", # expected values are literals
+    "SLF001",  # tests may reach into private members
+]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components", "tests"]

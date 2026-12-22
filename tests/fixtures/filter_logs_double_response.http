@@ -1,0 +1,21 @@
+HTTP/1.1 202 Accepted
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: POST, GET, OPTIONS, DELETE, PUT
+Access-Control-Allow-Headers: Content-Type, Origin, X-Requested-With, Accept
+Connection: close
+Content-Type: application/json
+Transfer-Encoding: chunked
+
+1cf
+[{"Values":[8.539,1.426,0.706,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000],"Timestamp":[1797894000,1797897600,1797901200,1797904800,1797908400,1797912000,1797915600,1797919200,1797922800,1797926400,1797930000,1797933600,1797937200,1797940800,1797944400,1797948000,1797951600,1797955200,1797958800,1797962400,1797966000,1797969600,1797973200,1797976800],"total_periode_log":10.671}]
+0
+
+HTTP/1.1 200 OK
+Location: /api/object/core_logger/11
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: POST, GET, OPTIONS, DELETE, PUT
+Access-Control-Allow-Headers: Content-Type, Origin, X-Requested-With, Accept
+Connection: close
+Content-Type: application/json
+
+{"_id":851979,"name":"Tore 1","sourceMesure":11534336,"linkTar":1114112,"icon":0,"unit":0}

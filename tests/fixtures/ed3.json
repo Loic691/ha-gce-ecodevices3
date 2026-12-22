@@ -1,0 +1,161 @@
+{
+  "_id": 1245184,
+  "name": "ED3",
+  "errorStatus": "0x0000",
+  "ID_Logger_tore": [
+    851979,
+    851980,
+    851981,
+    851982,
+    851983,
+    851984,
+    851985,
+    851986
+  ],
+  "ID_Logger_tore_neg": [
+    851987,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "ConsoTore": [
+    50,
+    50,
+    50,
+    10,
+    50,
+    20,
+    50,
+    20
+  ],
+  "ToreName": [
+    "Tore 1",
+    "Tore 2",
+    "Tore 3",
+    "Tore 4",
+    "Tore 5",
+    "Tore 6",
+    "Tore 7",
+    "Tore 8"
+  ],
+  "ID_Logger_pulse": [
+    851993,
+    0,
+    0,
+    0
+  ],
+  "ConsoPulse": [
+    1000,
+    1,
+    1,
+    1
+  ],
+  "PulseName": [
+    "Eau",
+    "Pulse 2",
+    "Pulse 3",
+    "Pulse 4"
+  ],
+  "RelayName": [
+    "Relay 1",
+    "Relay 2"
+  ],
+  "RelayMemoryMode": true,
+  "refPowerFactor": 0,
+  "ID_Logger_MQTT": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "Relay_state": [
+    false,
+    false
+  ],
+  "Relay_command": [
+    false,
+    false
+  ],
+  "Pulse_state": [
+    false,
+    false,
+    false,
+    false
+  ],
+  "Pulse_cpt": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "Pulse_inst": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "Pulse_conso": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "powerFactor": 66.6927,
+  "cosphi": [
+    66.6927,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "irms": [
+    "3729",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0"
+  ],
+  "conso": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "puissance": [
+    "564",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0"
+  ],
+  "puissanceApp": [
+    "852",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0",
+    "0"
+  ],
+  "urms": 228.5745
+}
