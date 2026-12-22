@@ -127,7 +127,12 @@ async def test_listed_states_follow_the_lines_ticked(hass: HomeAssistant) -> Non
         domain=mock_entry().domain,
         unique_id=mock_entry().unique_id,
         data=dict(mock_entry().data),
-        options={"relays": ["2"], "pulses": ["2"], "x8r_relays": ["4259840:3"]},
+        options={
+            "pushes": {
+                "7": {"relays": ["2"], "pulses": ["2"], "x8r_relays": ["4259840:3"]},
+                "8": {"relays": ["1"]},
+            }
+        },
     )
     entry.add_to_hass(hass)
     with patch_system_info():
@@ -137,15 +142,21 @@ async def test_listed_states_follow_the_lines_ticked(hass: HomeAssistant) -> Non
     before = coordinator.data
 
     # A list of another length comes from another choice: nothing changes.
-    coordinator.async_apply_push({"s": "ON,ON"})
+    coordinator.async_apply_push({"push": "7", "s": "ON,ON"})
     assert coordinator.data is before
 
-    coordinator.async_apply_push({"s": "ON,OFF,ON"})
+    coordinator.async_apply_push({"push": "7", "s": "ON,OFF,ON"})
     await hass.async_block_till_done()
     assert entity_state(hass, "switch", "relay_1") == STATE_OFF
     assert entity_state(hass, "switch", "relay_2") == STATE_ON
     assert entity_state(hass, "binary_sensor", "pulse_2_state") == STATE_OFF
     assert entity_state(hass, "switch", "x8r_0_relay_3") == STATE_ON
+
+    # Each push speaks for its own lines only.
+    coordinator.async_apply_push({"push": "8", "s": "ON"})
+    await hass.async_block_till_done()
+    assert entity_state(hass, "switch", "relay_1") == STATE_ON
+    assert entity_state(hass, "switch", "relay_2") == STATE_ON
 
 
 async def test_push_is_confirmed_by_the_device(

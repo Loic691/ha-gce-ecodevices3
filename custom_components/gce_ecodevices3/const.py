@@ -12,6 +12,8 @@ X8R_PAGE: Final = "/object/x8r"
 
 # Options: what the push of the device tells Home Assistant at once.
 CONF_PUSH_ID: Final = "push_id"
+# What each push follows and what was created for it, by identifier of the push.
+CONF_PUSHES: Final = "pushes"
 CONF_RELAYS: Final = "relays"
 CONF_X8R_RELAYS: Final = "x8r_relays"
 CONF_PULSES: Final = "pulses"

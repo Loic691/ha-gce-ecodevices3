@@ -173,6 +173,7 @@ async def apply(
     options: dict[str, Any],
     previous: Created | None = None,
     push_id: int = PUSH,
+    scene: str = push_setup.SCENE_NAME,
 ) -> Created:
     """Set the fake device for some options."""
     previous = previous or Created()
@@ -185,6 +186,7 @@ async def apply(
         elements=push_setup.elements_of(options, ED3),
         previous=previous,
         snapshot=await snapshot_of(device, previous),
+        scene=scene,
     )
 
 
@@ -211,12 +213,31 @@ def test_elements_of_options() -> None:
     )
 
 
-def test_push_uri_and_scene_count() -> None:
-    """The push lists every state, without a name; six elements fit in a scene."""
+def test_push_uri_and_scene_name() -> None:
+    """The push says which one it is and lists its states; its scene is named after it."""
     elements = push_setup.elements_of({"relays": ["1", "2"]}, ED3)
-    assert push_setup.push_uri(WEBHOOK, elements) == f"{WEBHOOK}?s=$159383584$,$159383585$"
-    assert push_setup.push_uri(WEBHOOK, ()) == WEBHOOK
-    assert [push_setup.scene_count(count) for count in (1, 6, 7, 12, 13)] == [1, 1, 2, 2, 3]
+    assert (
+        push_setup.push_uri(WEBHOOK, PUSH, elements)
+        == f"{WEBHOOK}?push={PUSH}&s=$159383584$,$159383585$"
+    )
+    assert push_setup.push_uri(WEBHOOK, PUSH, ()) == WEBHOOK
+    assert push_setup.scene_name("Garden", PUSH) == "Home Assistant - Garden"
+    assert push_setup.scene_name(None, PUSH) == f"Home Assistant - {PUSH}"
+    # A long name is cut, never in the middle of a character.
+    assert push_setup.scene_name("é" * 40, PUSH) == "Home Assistant - " + "é" * 11
+
+
+def test_groups_of_options() -> None:
+    """Each push has its own lines and its own scene and rules."""
+    options = {
+        "pushes": {
+            "7": {"relays": ["2"], "created_scenes": [1], "created_rules": [2, 3]},
+            "8": {"pulses": ["4"], "created_scenes": [4], "created_rules": [5]},
+        }
+    }
+    assert push_setup.all_created(options) == Created((1, 4), (2, 3, 5))
+    assert push_setup.all_created({}) == Created()
+    assert push_setup.followed_keys(options, ED3) == {"7": ["r2"], "8": ["p4"]}
 
 
 def test_pushed_states() -> None:
@@ -225,25 +246,29 @@ def test_pushed_states() -> None:
         "r1": True,
         "p2": False,
     }
-    keys = ["r1", "r2", "x0r3"]
-    assert push_setup.pushed_states({"s": "ON,off,ON"}, keys) == {
+    keys = {"7": ["r1", "r2", "x0r3"], "8": ["p1"]}
+    assert push_setup.pushed_states({"push": "7", "s": "ON,off,ON"}, keys) == {
         "r1": True,
         "r2": False,
         "x0r3": True,
     }
     # A state that is not one is left out; a name given beside the list is read as well.
-    assert push_setup.pushed_states({"s": "ON,,x", "p1": "OFF"}, keys) == {
+    assert push_setup.pushed_states({"push": "7", "s": "ON,,x", "p1": "OFF"}, keys) == {
         "r1": True,
         "p1": False,
     }
     # A list of another length comes from another choice of lines.
-    assert push_setup.pushed_states({"s": "ON,OFF"}, keys) == {}
+    assert push_setup.pushed_states({"push": "7", "s": "ON,OFF"}, keys) == {}
+    assert push_setup.pushed_states({"push": "8", "s": "OFF"}, keys) == {"p1": False}
+    # A push that is not set here, or that does not say which one it is, lists nothing.
+    assert push_setup.pushed_states({"push": "9", "s": "ON"}, keys) == {}
+    assert push_setup.pushed_states({"s": "ON"}, keys) == {}
     assert push_setup.pushed_states({"s": "ON"}) == {}
-    assert push_setup.pushed_states({}, ["r1"]) == {}
+    assert push_setup.pushed_states({}, keys) == {}
 
 
 def test_max_elements() -> None:
-    """The request of a push holds 255 characters: the lines that fit are counted."""
+    """One scene holds six lines, and the request 255 characters: what fits is counted."""
     every = {
         "relays": ["1", "2"],
         "pulses": ["1", "2", "3", "4"],
@@ -252,10 +277,13 @@ def test_max_elements() -> None:
     elements = push_setup.elements_of(every, ED3)
     path = "/api/webhook/" + "a" * 64
     assert len(elements) == 14
-    assert push_setup.max_elements(path, elements) == 14
-    assert len(push_setup.push_uri(path, elements)) <= push_setup.MAX_REQUEST
-    assert push_setup.max_elements(path + "a" * 12, elements) == 13
-    assert push_setup.max_elements("/" + "a" * 300, elements) == 0
+    assert push_setup.max_elements(path, PUSH, elements) == push_setup.MAX_ELEMENTS == 6
+    assert push_setup.max_elements(path, PUSH, elements[:2]) == 2
+    long = "/" + "a" * 170
+    assert push_setup.max_elements(long, PUSH, elements) == 5
+    assert len(push_setup.push_uri(long, PUSH, elements[:5])) <= push_setup.MAX_REQUEST
+    assert len(push_setup.push_uri(long, PUSH, elements[:6])) > push_setup.MAX_REQUEST
+    assert push_setup.max_elements("/" + "a" * 300, PUSH, elements) == 0
 
 
 async def test_request_too_long_is_not_sent(device: FakeDevice) -> None:
@@ -317,7 +345,7 @@ async def test_apply(device: FakeDevice) -> None:
         PUSH,
         "192.0.2.20",
         8123,
-        f"{WEBHOOK}?s=$159383584$,$159383585$",
+        f"{WEBHOOK}?push={PUSH}&s=$159383584$,$159383585$",
     )
     # Each pair of rules is put in the scene as soon as it exists.
     assert device.calls() == [
@@ -347,15 +375,24 @@ async def test_apply(device: FakeDevice) -> None:
     assert USER_RULE in device.rules
 
 
-async def test_apply_many_elements(device: FakeDevice) -> None:
-    """More than six elements are spread over several scenes."""
-    options = {"relays": ["1"], "x8r_relays": [f"4259840:{n}" for n in range(1, 9)]}
-    created = await apply(device, options)
+async def test_apply_six_elements_fill_one_scene(device: FakeDevice) -> None:
+    """Six elements fill the one scene of the push, named as asked."""
+    options = {"relays": ["1"], "x8r_relays": [f"4259840:{n}" for n in range(1, 6)]}
+    created = await apply(device, options, scene="Home Assistant - Garden")
 
     names = [device.scenes[scene_id].name for scene_id in created.scene_ids]
     sizes = [len(device.scenes[scene_id].rule_ids) for scene_id in created.scene_ids]
-    assert names == ["Home Assistant", "Home Assistant 2"]
-    assert sizes == [12, 6]
+    assert names == ["Home Assistant - Garden"]
+    assert sizes == [12]
+
+
+async def test_more_than_one_scene_is_not_sent(device: FakeDevice) -> None:
+    """A push has one scene: a seventh element is refused before anything is written."""
+    options = {"relays": ["1"], "x8r_relays": [f"4259840:{n}" for n in range(1, 7)]}
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, options)
+    assert (raised.value.reason, raised.value.left) == ("too_many", Created())
+    assert device.log == []
 
 
 async def test_adding_an_element_deletes_nothing(device: FakeDevice) -> None:

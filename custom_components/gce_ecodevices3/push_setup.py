@@ -2,8 +2,10 @@
 
 The device cannot call on a change: it can only act when a state is reached.
 Each relay or input followed therefore gets two rules, one for each state, and
-both send the same push. The push carries the state of everything followed, so
-one call says it all.
+both send the same push. The push carries the state of everything it follows.
+
+A push has one scene, and a scene of the device holds twelve rules: a push
+therefore follows six relays or inputs at most. More of them need another push.
 
 Only what was created here is ever removed: the identifiers are remembered, and
 each one is checked against what the device holds before it is deleted. The push
@@ -35,6 +37,7 @@ from .const import (
     CONF_METER_PULSES,
     CONF_PULSES,
     CONF_PUSH_BEFORE,
+    CONF_PUSHES,
     CONF_RELAYS,
     CONF_X8R_RELAYS,
 )
@@ -44,7 +47,10 @@ SCENE_NAME: Final = "Home Assistant"
 RULE_PREFIX: Final = "HA "
 # Each relay or input needs two rules: one when it turns on, one when it turns off.
 RULES_PER_ELEMENT: Final = 2
-_ELEMENTS_PER_SCENE: Final = scenario.RULES_PER_SCENE // RULES_PER_ELEMENT
+# A push has one scene: this is how many relays and inputs it can follow.
+MAX_ELEMENTS: Final = scenario.RULES_PER_SCENE // RULES_PER_ELEMENT
+# Longest name of a scene, in bytes, kept well under what the device stores.
+_SCENE_NAME_BYTES: Final = 40
 _STATE_NAMES: Final = (("on", ()), ("off", (scenario.OPERATOR_NOT,)))
 
 type Snapshot = dict[str, list[list[Any]]]
@@ -57,8 +63,9 @@ DEFAULT_PUSH_PORT: Final = 80
 # How the device writes a state in the call of a push.
 _STATES: Final = {"ON": True, "OFF": False}
 
-# Name of the list of states in the call of the push.
+# Name of the list of states in the call of the push, and of the push that calls.
 STATES_KEY: Final = "s"
+PUSH_KEY: Final = "push"
 # Longest request the device keeps for a push; one character more is refused (firmware 1.4.0).
 MAX_REQUEST: Final = 255
 
@@ -69,6 +76,7 @@ REASON_OTHERS_CHANGED: Final = "others_changed"
 REASON_PUSH_GONE: Final = "push_gone"
 REASON_REFUSED: Final = "refused"
 REASON_TOO_LONG: Final = "too_long"
+REASON_TOO_MANY: Final = "too_many"
 REASON_CANNOT_CONNECT: Final = "cannot_connect"
 
 
@@ -156,13 +164,16 @@ def x8r_key(index: int, number: int | str) -> str:
     return f"x{index}r{number}"
 
 
-def pushed_states(query: Mapping[str, str], keys: Sequence[str] = ()) -> dict[str, bool]:
-    """Return the states a call of the push carries; anything else is left out.
+def pushed_states(
+    query: Mapping[str, str], followed: Mapping[str, Sequence[str]] | None = None
+) -> dict[str, bool]:
+    """Return the states a call of a push carries; anything else is left out.
 
-    The push set here gives the states in one list, in the order of ``keys``.
-    A push made by hand may name each state instead.
+    A push set here says which one it is and gives its states in one list, in
+    the order of what it follows. A push made by hand may name each state instead.
     """
     named = dict(query)
+    keys = (followed or {}).get(named.pop(PUSH_KEY, ""), ())
     listed = named.pop(STATES_KEY, "").split(",")
     if len(listed) == len(keys):
         # A list of another length is from another choice of lines: it says nothing sure.
@@ -170,9 +181,32 @@ def pushed_states(query: Mapping[str, str], keys: Sequence[str] = ()) -> dict[st
     return {key: _STATES[value.upper()] for key, value in named.items() if value.upper() in _STATES}
 
 
-def scene_count(elements: int) -> int:
-    """Return how many scenes a number of relays and inputs needs."""
-    return -(-elements // _ELEMENTS_PER_SCENE)
+def scene_name(push_name: str | None, push_id: int) -> str:
+    """Return the name of the scene of a push: it tells which push it sends."""
+    name = f"{SCENE_NAME} - {push_name or push_id}"
+    return name.encode()[:_SCENE_NAME_BYTES].decode(errors="ignore").rstrip(" -")
+
+
+def groups_of(options: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Return what each push follows and what was created for it, by push."""
+    return {key: dict(group) for key, group in options.get(CONF_PUSHES, {}).items()}
+
+
+def all_created(options: Mapping[str, Any]) -> Created:
+    """Return every scene and rule the integration created, for all the pushes."""
+    groups = [Created.from_options(group) for group in groups_of(options).values()]
+    return Created(
+        tuple(scene for group in groups for scene in group.scene_ids),
+        tuple(rule for group in groups for rule in group.rule_ids),
+    )
+
+
+def followed_keys(options: Mapping[str, Any], ed3_object_id: int | None) -> dict[str, list[str]]:
+    """Return, for each push, the names of what it follows, in the order of its states."""
+    return {
+        key: [element.key for element in elements_of(group, ed3_object_id)]
+        for key, group in groups_of(options).items()
+    }
 
 
 def elements_of(options: Mapping[str, Any], ed3_object_id: int | None) -> tuple[Element, ...]:
@@ -199,23 +233,25 @@ def elements_of(options: Mapping[str, Any], ed3_object_id: int | None) -> tuple[
     return tuple(found)
 
 
-def push_uri(webhook_path: str, elements: Sequence[Element]) -> str:
-    """Return what the push calls: the webhook, with the state of every element.
+def push_uri(webhook_path: str, push_id: int, elements: Sequence[Element]) -> str:
+    """Return what the push calls: the webhook, its own identifier and its states.
 
     The states are given in one list, without their names: the device refuses a
-    request longer than ``MAX_REQUEST`` and a name for each state would not fit.
+    request longer than ``MAX_REQUEST``.
     """
     states = ",".join(scenario.variable(element.source) for element in elements)
-    return f"{webhook_path}?{STATES_KEY}={states}" if states else webhook_path
+    if not states:
+        return webhook_path
+    return f"{webhook_path}?{PUSH_KEY}={push_id}&{STATES_KEY}={states}"
 
 
-def max_elements(webhook_path: str, elements: Sequence[Element]) -> int:
-    """Return how many of the elements, taken in order, fit in the request of a push."""
+def max_elements(webhook_path: str, push_id: int, elements: Sequence[Element]) -> int:
+    """Return how many of the elements, taken in order, one push can follow."""
     return next(
         (
             count
-            for count in range(len(elements), 0, -1)
-            if len(push_uri(webhook_path, elements[:count])) <= MAX_REQUEST
+            for count in range(min(len(elements), MAX_ELEMENTS), 0, -1)
+            if len(push_uri(webhook_path, push_id, elements[:count])) <= MAX_REQUEST
         ),
         0,
     )
@@ -289,8 +325,15 @@ async def async_restore(client: EcoDevices3Client, snapshot: Snapshot) -> None:
 class _Work:
     """Send one change at a time, and watch that nothing of the user moves."""
 
-    def __init__(self, client: EcoDevices3Client, previous: Created, snapshot: Snapshot) -> None:
+    def __init__(
+        self,
+        client: EcoDevices3Client,
+        previous: Created,
+        snapshot: Snapshot,
+        scene: str = SCENE_NAME,
+    ) -> None:
         self.client = client
+        self._scene = scene
         self.scene_ids = list(previous.scene_ids)
         self.rule_ids = list(previous.rule_ids)
         self.before = previous.before
@@ -408,13 +451,9 @@ class _Work:
             None,
         )
         if scene_id is None:
-            names = {self.scenes[known].name for known in self.scene_ids}
-            name = next(
-                name
-                for number in range(1, len(names) + 2)
-                if (name := SCENE_NAME if number == 1 else f"{SCENE_NAME} {number}") not in names
+            scene_id = await self.create(
+                self.client.async_create_scene(self._scene), self.scene_ids
             )
-            scene_id = await self.create(self.client.async_create_scene(name), self.scene_ids)
         await self.write(
             self.client.async_set_scene_rules(scene_id, [*self.scenes[scene_id].rule_ids, *missing])
         )
@@ -487,17 +526,20 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
     elements: Sequence[Element],
     previous: Created,
     snapshot: Snapshot,
+    scene: str = SCENE_NAME,
 ) -> Created:
-    """Set the push, and bring the scenes and rules to what the elements need.
+    """Set the push, and bring its scene and rules to what the elements need.
 
     Rules that are already right are kept. At the first failure everything
     stops as it is, and the error says what the integration holds on the device.
     """
-    work = _Work(client, previous, snapshot)
+    work = _Work(client, previous, snapshot, scene)
     target = scenario.push_send(push_id)
-    uri = push_uri(webhook_path, elements)
+    uri = push_uri(webhook_path, push_id, elements)
+    # Both are known before anything is written.
+    if len(elements) > MAX_ELEMENTS:
+        raise PushSetupError(REASON_TOO_MANY, previous)
     if len(uri) > MAX_REQUEST:
-        # Known before anything is written: the device would refuse it.
         raise PushSetupError(REASON_TOO_LONG, previous)
     wanted = {
         f"{RULE_PREFIX}{element.key} {state}": (

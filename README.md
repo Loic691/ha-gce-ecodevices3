@@ -91,18 +91,22 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 1. **Once, by hand, before anything else:** in the web interface of the EcoDevices 3, menu **Objects → Notification** (*Objets → Notification* in French), create a **Push** object and leave it empty: no address, no request. This first step cannot be done for you: the device lets an API key change a push, but not create one. Without it, **Configure** stops and says that no push was found.
 2. In Home Assistant, open **Settings → Devices & services → GCE EcoDevices 3 → Configure**.
 3. Choose the push. A push that already calls another address is only taken after a warning: whatever it did before stops working.
-4. Tick the relays of the EcoDevices 3, the relays of the X-8R extensions and the inputs to follow. Inputs wired to a meter are listed apart and are not recommended: they would send a push for every pulse.
+4. Tick the relays of the EcoDevices 3, the relays of the X-8R extensions and the inputs to follow: **six lines at most for one push**. Inputs wired to a meter are listed apart and are not recommended: they would send a push for every pulse.
 5. Confirm. The last screen says what will be written.
+
+**One push, one scene, six triggers at most.** A relay or an input followed needs two rules, one for on and one for off, because the scenario engine cannot act on "changed" (see the limits below). A scene of the EcoDevices 3 holds 12 rules. The integration keeps to one scene per push, so that what it writes stays easy to read in the web interface of the device: one push therefore follows 6 relays or inputs.
+
+To follow more, create one more push in the web interface of the EcoDevices 3 (**Objects → Notification**), then open **Configure → Add a push** and tick the next six lines. Each push gets its own scene, named after it. All the pushes call the same webhook; a line followed by one push is not offered to another. Following 14 lines takes 3 pushes and 3 scenes.
 
 | Written on the EcoDevices 3 | What |
 |---|---|
 | The chosen push | Address and port of Home Assistant on the local network, and the request: the webhook, with the state of everything followed |
-| Scenes named `Home Assistant` | One scene for six relays or inputs |
+| One scene named `Home Assistant - <name of the push>` | The rules of that push: 12 at most, so six relays or inputs |
 | Rules named `HA …` | Two for each relay or input, one for on and one for off (see the limits below) |
 
-The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, the push is put back as it was.
+The same **Configure** button then offers to **add a push**, to **change what a push follows**, or to **remove a push** with its scene and rules. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, the push is put back as it was.
 
-**The request of a push holds 255 characters** (firmware 1.4.0): the device refuses one character more. The integration therefore sends the states as one list, without their names (`?s=ON,OFF,ON…`, in the order of the lines ticked), which leaves room for about 14 lines. When too many lines are ticked, it says how many fit before anything is written.
+**The request of a push holds 255 characters** (firmware 1.4.0): the device refuses one character more. The integration therefore sends the states as one list, without their names (`?push=<identifier>&s=ON,OFF,ON…`, in the order of the lines ticked): the six lines of a push fit, unless the address of the webhook is unusually long. When too many lines are ticked, it says how many fit before anything is written.
 
 **The device is written to with care.** Its scenario engine does not take a burst of changes well, so the integration:
 

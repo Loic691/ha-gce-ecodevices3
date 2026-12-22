@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 import logging
 from typing import Any, override
 
@@ -33,12 +33,10 @@ from .api import (
     EcoDevices3ResponseError,
 )
 from .const import (
-    CONF_CREATED_RULES,
-    CONF_CREATED_SCENES,
     CONF_METER_PULSES,
     CONF_PULSES,
-    CONF_PUSH_BEFORE,
     CONF_PUSH_ID,
+    CONF_PUSHES,
     CONF_RELAYS,
     CONF_SNAPSHOT,
     CONF_X8R_RELAYS,
@@ -49,17 +47,21 @@ from .coordinator import EcoDevices3ConfigEntry
 from .discovery import DiscoveredDevice
 from .models import Push, SystemInfo
 from .push_setup import (
+    MAX_ELEMENTS,
     RULES_PER_ELEMENT,
     Created,
     PushSetupError,
+    Snapshot,
+    all_created,
     async_apply,
     async_missing,
     async_remove,
     async_restore,
     async_snapshot,
     elements_of,
+    groups_of,
     max_elements,
-    scene_count,
+    scene_name,
 )
 from .scan import async_scan
 
@@ -323,7 +325,7 @@ _ELEMENT_FIELDS = (CONF_RELAYS, CONF_X8R_RELAYS, CONF_PULSES, CONF_METER_PULSES)
 
 
 class EcoDevices3OptionsFlow(OptionsFlow):
-    """Choose the push of the device and what it tells Home Assistant at once."""
+    """Choose the pushes of the device and what each tells Home Assistant at once."""
 
     config_entry: EcoDevices3ConfigEntry
 
@@ -331,6 +333,7 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         """Initialize the flow."""
         self._pushes: dict[str, Push] = {}
         self._push: Push | None = None
+        self._adding = False
         self._address: tuple[str, int] = ("", 0)
         self._fields: dict[str, list[SelectOptionDict]] = {}
         self._choice: dict[str, list[str]] = {}
@@ -339,28 +342,46 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         self,
         user_input: dict[str, Any] | None = None,  # noqa: ARG002 - a menu or the next step
     ) -> ConfigFlowResult:
-        """Offer to remove what was set, once something was."""
+        """Offer to add a push and, once one is set, to change or to remove it."""
         options = self.config_entry.options
-        # The same step under two names: nothing is to "change" before a first setup.
-        choices = ["push" if CONF_PUSH_ID in options else "setup"]
-        if CONF_PUSH_ID in options:
-            choices.append("remove")
+        choices = ["setup"]
+        if groups_of(options):
+            choices += ["push", "remove"]
         if CONF_SNAPSHOT in options:
             choices.append("restore")
         if len(choices) > 1:
             return self.async_show_menu(step_id="init", menu_options=choices)
-        return await self.async_step_push()
+        return await self.async_step_setup()
 
     async def async_step_setup(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the push, when nothing is set yet."""
+        """Choose a push that is not used yet."""
+        self._adding = True
         return await self.async_step_push(user_input)
+
+    def _push_options(self, keys: Iterable[str]) -> list[SelectOptionDict]:
+        """Return pushes to choose from, named and with the address they call."""
+        return [
+            SelectOptionDict(
+                value=key,
+                label=" - ".join(
+                    part
+                    for part in (
+                        push.name or key if push else key,
+                        f"{push.address}:{push.port}" if push and push.address else None,
+                    )
+                    if part
+                ),
+            )
+            for key in keys
+            for push in (self._pushes.get(key),)
+        ]
 
     async def async_step_push(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose the push of the device that will call Home Assistant."""
         if user_input is not None:
             self._push = self._pushes[user_input[CONF_PUSH_ID]]
             target = (self._push.address, self._push.port)
-            if self._push.address and target != self._address:
+            if self._adding and self._push.address and target != self._address:
                 return await self.async_step_push_in_use()
             return await self.async_step_elements()
 
@@ -370,33 +391,21 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         self._address = address
         if reason := await self._async_read_pushes():
             return self.async_abort(reason=reason)
-        options = [
-            SelectOptionDict(
-                value=key,
-                label=" - ".join(
-                    part
-                    for part in (
-                        push.name or key,
-                        f"{push.address}:{push.port}" if push.address else None,
-                    )
-                    if part
-                ),
-            )
-            for key, push in self._pushes.items()
-        ]
-        # No push is offered by default; only the one chosen before is shown again.
-        known = str(self.config_entry.options.get(CONF_PUSH_ID, ""))
+        set_up = groups_of(self.config_entry.options)
+        # A push has one scene: one that is set is changed, not added again.
+        keys = [key for key in self._pushes if (key in set_up) is not self._adding]
+        if not keys:
+            return self.async_abort(reason="no_free_push" if self._adding else "push_gone")
         return self.async_show_form(
             step_id="push",
-            data_schema=self.add_suggested_values_to_schema(
-                probatio.Schema(
-                    {
-                        probatio.Required(CONF_PUSH_ID): SelectSelector(
-                            SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(CONF_PUSH_ID): SelectSelector(
+                        SelectSelectorConfig(
+                            options=self._push_options(keys), mode=SelectSelectorMode.LIST
                         )
-                    }
-                ),
-                {CONF_PUSH_ID: known} if known in self._pushes else {},
+                    )
+                }
             ),
         )
 
@@ -429,14 +438,30 @@ class EcoDevices3OptionsFlow(OptionsFlow):
             },
         )
 
+    def _group(self) -> dict[str, Any]:
+        """Return what the chosen push follows today and what was created for it."""
+        assert self._push is not None  # noqa: S101 - set by the first step
+        return groups_of(self.config_entry.options).get(str(self._push.object_id), {})
+
     def _element_fields(self) -> dict[str, list[SelectOptionDict]]:
-        """Return the relays and inputs the device can tell about, by field."""
+        """Return the relays and inputs the chosen push can follow, by field.
+
+        What another push already follows is not offered again.
+        """
+        assert self._push is not None  # noqa: S101 - set by the first step
         data = self.config_entry.runtime_data.data
+        taken: dict[str, set[str]] = {field: set() for field in _ELEMENT_FIELDS}
+        for key, group in groups_of(self.config_entry.options).items():
+            if key != str(self._push.object_id):
+                for field in _ELEMENT_FIELDS:
+                    taken[field].update(group.get(field, ()))
+        pulses = taken[CONF_PULSES] | taken[CONF_METER_PULSES]
         fields: dict[str, list[SelectOptionDict]] = {}
         if data.ed3.object_id is not None:
             fields[CONF_RELAYS] = [
                 SelectOptionDict(value=str(relay.number), label=_label(relay.number, relay.name))
                 for relay in data.ed3.relays
+                if str(relay.number) not in taken[CONF_RELAYS]
             ]
             for field, wired in ((CONF_PULSES, False), (CONF_METER_PULSES, True)):
                 fields[field] = [
@@ -444,23 +469,24 @@ class EcoDevices3OptionsFlow(OptionsFlow):
                         value=str(pulse.number), label=_label(pulse.number, pulse.name)
                     )
                     for pulse in data.ed3.pulses
-                    if (pulse.logger_id is not None) is wired
+                    if (pulse.logger_id is not None) is wired and str(pulse.number) not in pulses
                 ]
         fields[CONF_X8R_RELAYS] = [
             SelectOptionDict(
-                value=f"{extension.object_id}:{relay.number}",
+                value=value,
                 label=f"{extension.name or extension.index} - {_label(relay.number, relay.name)}",
             )
             for extension in data.x8r
             if extension.object_id is not None
             for relay in extension.relays
+            if (value := f"{extension.object_id}:{relay.number}") not in taken[CONF_X8R_RELAYS]
         ]
         return {field: options for field, options in fields.items() if options}
 
     async def async_step_elements(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Tick the relays and inputs the device must tell about at once."""
+        """Tick the relays and inputs the push must tell about at once."""
         errors: dict[str, str] = {}
         if user_input is not None:
             self._choice = {field: list(user_input.get(field, [])) for field in _ELEMENT_FIELDS}
@@ -479,7 +505,7 @@ class EcoDevices3OptionsFlow(OptionsFlow):
             field: {option["value"] for option in options}
             for field, options in self._fields.items()
         }
-        before = user_input or self.config_entry.options
+        before = user_input or self._group()
         return self.async_show_form(
             step_id="elements",
             data_schema=self.add_suggested_values_to_schema(
@@ -496,7 +522,11 @@ class EcoDevices3OptionsFlow(OptionsFlow):
                 },
             ),
             errors=errors,
-            description_placeholders={"ticked": str(self._ticked()), "fits": str(self._fits())},
+            description_placeholders={
+                "ticked": str(self._ticked()),
+                "fits": str(self._fits()),
+                "max": str(MAX_ELEMENTS),
+            },
         )
 
     def _ticked(self) -> int:
@@ -504,12 +534,34 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         return sum(len(values) for values in self._choice.values())
 
     def _fits(self) -> int:
-        """Return how many of the ticked lines the request of a push can carry."""
+        """Return how many of the ticked lines the chosen push can follow."""
+        assert self._push is not None  # noqa: S101 - set by the first step
         entry = self.config_entry
         return max_elements(
             webhook.async_generate_path(async_webhook_id(self.hass, entry)),
+            self._push.object_id,
             elements_of(self._choice, entry.runtime_data.data.ed3.object_id),
         )
+
+    @callback
+    def _async_save(self, snapshot: Snapshot, group: dict[str, Any] | None) -> dict[str, Any]:
+        """Return the options with the chosen push set to a group, or without it."""
+        assert self._push is not None  # noqa: S101 - set by the first step
+        groups = groups_of(self.config_entry.options)
+        groups.pop(str(self._push.object_id), None)
+        if group is not None:
+            groups[str(self._push.object_id)] = group
+        return {**({CONF_PUSHES: groups} if groups else {}), CONF_SNAPSHOT: snapshot}
+
+    async def _async_note(self) -> Snapshot:
+        """Note the scenes and rules of the user, and keep the note before any change."""
+        entry = self.config_entry
+        snapshot = await async_snapshot(entry.runtime_data.client, all_created(entry.options))
+        # Kept before the first change: it says what to create again if anything is lost.
+        self.hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_SNAPSHOT: snapshot}
+        )
+        return snapshot
 
     async def async_step_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -518,41 +570,38 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         push = self._push
         assert push is not None  # noqa: S101 - set by the first step
         entry = self.config_entry
+        scene = scene_name(push.name, push.object_id)
         if user_input is not None:
-            client = entry.runtime_data.client
-            choice: dict[str, Any] = {CONF_PUSH_ID: push.object_id, **self._choice}
-            previous = Created.from_options(entry.options)
             try:
-                snapshot = await async_snapshot(client, previous)
-                # Kept before the first change: it says what to create again if anything is lost.
-                self.hass.config_entries.async_update_entry(
-                    entry, options={**entry.options, CONF_SNAPSHOT: snapshot}
-                )
+                snapshot = await self._async_note()
+            except PushSetupError as err:
+                return self.async_abort(reason=err.reason)
+            try:
                 created = await async_apply(
-                    client,
+                    entry.runtime_data.client,
                     push_id=push.object_id,
                     address=self._address[0],
                     port=self._address[1],
                     webhook_path=webhook.async_generate_path(async_webhook_id(self.hass, entry)),
-                    elements=elements_of(choice, entry.runtime_data.data.ed3.object_id),
-                    previous=previous,
+                    elements=elements_of(self._choice, entry.runtime_data.data.ed3.object_id),
+                    previous=Created.from_options(self._group()),
                     snapshot=snapshot,
+                    scene=scene,
                 )
             except PushSetupError as err:
                 return self._async_stop(err)
             return self.async_create_entry(
-                data={**choice, **created.as_options(), CONF_SNAPSHOT: snapshot}
+                data=self._async_save(snapshot, {**self._choice, **created.as_options()})
             )
         elements = self._ticked()
-        rules = elements * RULES_PER_ELEMENT
         return self.async_show_form(
             step_id="confirm",
             description_placeholders={
                 "push": push.name or str(push.object_id),
                 "address": f"{self._address[0]}:{self._address[1]}",
                 "elements": str(elements),
-                "rules": str(rules),
-                "scenes": str(scene_count(elements)),
+                "rules": str(elements * RULES_PER_ELEMENT),
+                "scene": scene,
             },
         )
 
@@ -561,39 +610,53 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         """End the flow after a failure, remembering what is left on the device."""
         entry = self.config_entry
         _LOGGER.warning("The setup of the push stopped: %s", err.reason)
-        gone = (CONF_PUSH_BEFORE, CONF_CREATED_RULES, CONF_CREATED_SCENES)
-        # With nothing left on the device, only the note of its scenes is worth keeping.
-        kept = {
-            key: value
-            for key, value in entry.options.items()
-            if (key not in gone if err.left else key == CONF_SNAPSHOT)
+        # What the push followed before stays; a push with nothing left is forgotten.
+        followed = {
+            field: values
+            for field, values in (self._group() or self._choice).items()
+            if field in _ELEMENT_FIELDS
         }
+        group = {**followed, **err.left.as_options()} if err.left else None
         self.hass.config_entries.async_update_entry(
-            entry, options={**kept, **(err.left.as_options() if err.left else {})}
+            entry, options=self._async_save(entry.options[CONF_SNAPSHOT], group)
         )
         return self.async_abort(reason=err.reason)
 
     async def async_step_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Remove the scenes and rules created on the device."""
+        """Remove the scene and the rules created on the device for one push."""
         entry = self.config_entry
-        created = Created.from_options(entry.options)
+        groups = groups_of(entry.options)
         if user_input is not None:
-            client = entry.runtime_data.client
+            key = user_input[CONF_PUSH_ID]
+            self._push = self._pushes.get(key) or Push(int(key), None, None, None, None)
             try:
-                snapshot = await async_snapshot(client, created)
-                self.hass.config_entries.async_update_entry(
-                    entry, options={**entry.options, CONF_SNAPSHOT: snapshot}
+                snapshot = await self._async_note()
+            except PushSetupError as err:
+                return self.async_abort(reason=err.reason)
+            try:
+                await async_remove(
+                    entry.runtime_data.client, Created.from_options(groups[key]), snapshot
                 )
-                await async_remove(client, created, snapshot)
             except PushSetupError as err:
                 return self._async_stop(err)
-            return self.async_create_entry(data={})
+            return self.async_create_entry(data=self._async_save(snapshot, None))
+        # The names are only there to tell the pushes apart: a device that does not answer
+        # is found out when removing.
+        await self._async_read_pushes()
         return self.async_show_form(
             step_id="remove",
-            description_placeholders={
-                "rules": str(len(created.rule_ids)),
-                "scenes": str(len(created.scene_ids)),
-            },
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {
+                        probatio.Required(CONF_PUSH_ID): SelectSelector(
+                            SelectSelectorConfig(
+                                options=self._push_options(groups), mode=SelectSelectorMode.LIST
+                            )
+                        )
+                    }
+                ),
+                {CONF_PUSH_ID: next(iter(groups))} if len(groups) == 1 else {},
+            ),
         )
 
     async def async_step_restore(
@@ -607,7 +670,7 @@ class EcoDevices3OptionsFlow(OptionsFlow):
             if user_input is not None:
                 await async_restore(client, snapshot)
                 # Rules created again have new identifiers: note the device as it is now.
-                again = await async_snapshot(client, Created.from_options(entry.options))
+                again = await async_snapshot(client, all_created(entry.options))
                 return self.async_create_entry(data={**entry.options, CONF_SNAPSHOT: again})
             scenes, rules = await async_missing(client, snapshot)
         except PushSetupError as err:
