@@ -524,6 +524,16 @@ class EcoDevices3Client:
             if (object_id := _integer(payload.get("_id"))) is not None
         )
 
+    async def async_get_push_request(self, push_id: int) -> str | None:
+        """Return the path and the query a push calls.
+
+        The option that gives them is not in the API documentation of the manufacturer.
+        """
+        payload = _mapping(
+            await self._request(f"/api/object/push/{push_id}", {"option": "filter_state"})
+        )
+        return _text(payload.get("Uri"))
+
     async def async_set_push(self, push_id: int, *, address: str, port: int, uri: str) -> None:
         """Set where a push calls. Its other settings are left as they are."""
         await self._request(

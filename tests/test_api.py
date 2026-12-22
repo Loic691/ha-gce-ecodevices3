@@ -636,6 +636,11 @@ async def test_scenario_writes(fake_ed3: FakeEd3, client: EcoDevices3Client) -> 
         "/api/rule-engine/scene/10551300", http_response({"_id": 10551300}), option="filter_id"
     )
     fake_ed3.add("/api/rule-engine/scene/10551300", http_response(b""))
+    fake_ed3.add(
+        "/api/object/push/1179649",
+        http_response({"_id": 1179649, "Uri": "/api/webhook/x", "Body": ""}),
+        option="filter_state",
+    )
     fake_ed3.add("/api/rule-engine/rule/10616850", http_response(b""))
 
     await client.async_set_push(1179649, address="192.0.2.20", port=8123, uri="/api/webhook/x")
@@ -666,6 +671,7 @@ async def test_scenario_writes(fake_ed3: FakeEd3, client: EcoDevices3Client) -> 
         ("DELETE", "/api/rule-engine/rule/10616850", None),
         ("DELETE", "/api/rule-engine/scene/10551300", None),
     ]
+    assert await client.async_get_push_request(1179649) == "/api/webhook/x"
     assert fake_ed3.requests[3] == (
         "/api/rule-engine/scene/10551300",
         {"option": "filter_id", "ApiKey": API_KEY},

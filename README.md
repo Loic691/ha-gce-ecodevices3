@@ -87,7 +87,7 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 
 **Faster detection with a push.** The EcoDevices 3 can tell Home Assistant that something changed, instead of waiting for the next reading. The integration listens on a webhook: each call makes it read the device at once. The integration sets the EcoDevices 3 for you:
 
-1. **Once, by hand:** in the web interface of the EcoDevices 3, create a **Push** object and leave it empty. This first step cannot be done for you: the device lets an API key change a push, but not create one.
+1. **Once, by hand, before anything else:** in the web interface of the EcoDevices 3, menu **Objects → Notification** (*Objets → Notification* in French), create a **Push** object and leave it empty: no address, no request. This first step cannot be done for you: the device lets an API key change a push, but not create one. Without it, **Configure** stops and says that no push was found.
 2. In Home Assistant, open **Settings → Devices & services → GCE EcoDevices 3 → Configure**.
 3. Choose the push. A push that already calls another address is only taken after a warning: whatever it did before stops working.
 4. Tick the relays of the EcoDevices 3, the relays of the X-8R extensions and the inputs to follow. Inputs wired to a meter are listed apart and are not recommended: they would send a push for every pulse.
@@ -99,7 +99,7 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 | Scenes named `Home Assistant` | One scene for six relays or inputs |
 | Rules named `HA …` | Two for each relay or input, one for on and one for off (see the limits below) |
 
-The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing keeps the push itself, which is simply no longer sent. When the device refuses a step, what had just been created is removed again. The routes used to write scenes and rules are not in the API documentation of the manufacturer.
+The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, for example because it is too long, nothing is left behind. When the device refuses a step, what had just been created is removed again and the push is put back. The routes used to write scenes and rules are not in the API documentation of the manufacturer.
 
 **Turning off the periodic reading.** Once the push is in use, the reading every 5 seconds can be turned off: **Settings → Devices & services → GCE EcoDevices 3 → ⋮ → System options → Enable polling for changes**. This is a standard setting of Home Assistant. Think before doing so: a push is only sent for the relays and inputs you ticked, so powers, counters, teleinformation and water are then only refreshed when one of them changes, and a push lost on the network is never caught up.
 
@@ -156,6 +156,8 @@ English and French.
 ### On the EcoDevices 3
 
 Create an API key in the web interface of the device. This key is the only thing you need to type in Home Assistant.
+
+Optional, for an immediate reaction to relays and inputs: also create one empty **Push** object there, in the menu **Objects → Notification** (*Objets → Notification* in French). The integration fills it in for you afterwards, see [Faster detection with a push](#-pulse-inputs).
 
 ### In Home Assistant
 

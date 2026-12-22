@@ -305,10 +305,10 @@
       "invalid_auth": "L'appareil a refusé la clé API.",
       "invalid_response": "L'appareil a répondu, mais pas comme un EcoDevices 3.",
       "no_local_address": "Home Assistant ne connaît pas sa propre adresse sur le réseau local. Renseignez l'URL du réseau local dans Paramètres > Système > Réseau, puis recommencez.",
-      "no_push": "L'EcoDevices 3 n'a aucun push. Créez-en un vide dans son interface web (Objets > Push), puis recommencez : un push ne peut pas être créé d'ici.",
+      "no_push": "L'EcoDevices 3 n'a aucun push. Créez-en un vide dans son interface web, menu Objets > Notification, puis recommencez : un push ne peut pas être créé d'ici.",
       "nothing_to_follow": "L'EcoDevices 3 n'a donné aucun relais ni aucune entrée à suivre.",
       "push_gone": "Le push choisi n'existe plus sur l'EcoDevices 3. Rien n'a été modifié.",
-      "refused": "L'EcoDevices 3 a refusé une modification. Ce qui venait d'être créé a été retiré ; vérifiez les scènes et règles dans son interface web, puis recommencez."
+      "refused": "L'EcoDevices 3 a refusé une modification, ou n'a pas conservé la requête du push. Ce qui venait d'être créé a été retiré ; vérifiez le push, les scènes et les règles dans son interface web, puis recommencez en cochant moins de lignes."
     },
     "error": {
       "nothing_selected": "Cochez au moins un relais ou une entrée."
@@ -349,7 +349,7 @@
         "data_description": {
           "push_id": "Les push trouvés sur l'EcoDevices 3. Prenez-en un que rien d'autre n'utilise."
         },
-        "description": "L'EcoDevices 3 peut appeler Home Assistant dès qu'un relais ou une entrée change, sans attendre la lecture suivante. Choisissez le push qu'il utilisera pour cela. Son adresse, son port et sa requête seront remplacés.",
+        "description": "L'EcoDevices 3 peut appeler Home Assistant dès qu'un relais ou une entrée change, sans attendre la lecture suivante. Choisissez le push qu'il utilisera pour cela. Son adresse, son port et sa requête seront remplacés.\n\nUn push se crée dans l'interface web de l'EcoDevices 3, menu Objets > Notification. Créez-en d'abord un vide si celui que vous voulez n'est pas dans la liste.",
         "title": "Push de l'EcoDevices 3"
       },
       "push_in_use": {
@@ -357,7 +357,7 @@
         "title": "Ce push est déjà utilisé"
       },
       "remove": {
-        "description": "Les {rules} règles et {scenes} scène(s) créées sur l'EcoDevices 3 seront supprimées. Rien d'autre n'est touché.\n\nLe push lui-même est conservé, avec l'adresse de Home Assistant : il ne peut pas être remis comme avant. Il n'est plus envoyé.",
+        "description": "Les {rules} règles et {scenes} scène(s) créées sur l'EcoDevices 3 seront supprimées. Rien d'autre n'est touché.\n\nLe push retrouve l'adresse et la requête qu'il avait avant, quand elles sont connues. Un push réglé par une version précédente de l'intégration est laissé tel quel : il n'est simplement plus envoyé.",
         "title": "Retirer"
       }
     }

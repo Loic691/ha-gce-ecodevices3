@@ -34,6 +34,7 @@ from .api import (
 from .const import (
     CONF_METER_PULSES,
     CONF_PULSES,
+    CONF_PUSH_BEFORE,
     CONF_PUSH_ID,
     CONF_RELAYS,
     CONF_X8R_RELAYS,
@@ -512,10 +513,10 @@ class EcoDevices3OptionsFlow(OptionsFlow):
     def _async_stop(self, err: PushSetupError) -> ConfigFlowResult:
         """End the flow after a failure, remembering only what is left on the device."""
         entry = self.config_entry
-        if err.left.scene_ids or err.left.rule_ids:
-            options = {**entry.options, **err.left.as_options()}
-        else:
-            options = {}
+        options: dict[str, Any] = {}
+        if err.left:
+            kept = {key: value for key, value in entry.options.items() if key != CONF_PUSH_BEFORE}
+            options = {**kept, **err.left.as_options()}
         self.hass.config_entries.async_update_entry(entry, options=options)
         return self.async_abort(reason=err.reason)
 

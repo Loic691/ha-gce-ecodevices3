@@ -14,10 +14,17 @@ from custom_components.gce_ecodevices3.api import (
     EcoDevices3ResponseError,
 )
 from custom_components.gce_ecodevices3.models import Push, Rule, Scene
-from custom_components.gce_ecodevices3.push_setup import Created, Element, PushSetupError
+from custom_components.gce_ecodevices3.push_setup import (
+    Created,
+    Element,
+    PushBefore,
+    PushSetupError,
+)
 
 ED3 = 1245184
 PUSH = 1179649
+OTHER_PUSH = 1179650
+BEFORE = PushBefore(PUSH, "192.0.2.99", 8080, "/old?x=1")
 TARGET = 150995072
 WEBHOOK = "/api/webhook/abc"
 OPTIONS = {
@@ -33,12 +40,17 @@ class FakeDevice:
 
     def __init__(self) -> None:
         """Start with one push, one scene and one rule made by the user."""
-        self.pushes = [Push(PUSH, "Push N°1", None, 80, "GET")]
+        self.pushes = [
+            Push(PUSH, "Push N°1", "192.0.2.99", 8080, "GET"),
+            Push(OTHER_PUSH, "Push N°2", None, None, "GET"),
+        ]
         self.scenes = {10551296: Scene(10551296, "Watering", (10616832,), is_enabled=True)}
         self.rules = {
             10616832: Rule(10616832, "Rule N°0", (159383584,), (1, 209715200), is_enabled=True)
         }
         self.push: dict[str, Any] = {}
+        self.uris: dict[int, str] = {PUSH: "/old?x=1", OTHER_PUSH: ""}
+        self.truncate = False
         self.fail: dict[str, EcoDevices3Error] = {}
         self.fail_after: dict[str, int] = {}
         self._next = 10616900
@@ -65,10 +77,22 @@ class FakeDevice:
         """Return the rules."""
         return tuple(self.rules.values())
 
+    async def async_get_push_request(self, push_id: int) -> str | None:
+        """Return the request of a push."""
+        self._check("get_push_request")
+        return self.uris[push_id] or None
+
     async def async_set_push(self, push_id: int, *, address: str, port: int, uri: str) -> None:
         """Keep what the push was set to."""
         self._check("set_push")
         self.push = {"id": push_id, "address": address, "port": port, "uri": uri}
+        self.uris[push_id] = uri[:20] if self.truncate else uri
+        self.pushes = [
+            Push(push_id, push.name, address or None, port, push.method)
+            if push.object_id == push_id
+            else push
+            for push in self.pushes
+        ]
 
     async def async_create_rule(self, name: str, inputs: Any, outputs: Any) -> int:
         """Create a rule."""
@@ -111,12 +135,15 @@ def device() -> FakeDevice:
 
 
 async def apply(
-    device: FakeDevice, elements: tuple[Element, ...], previous: Created | None = None
+    device: FakeDevice,
+    elements: tuple[Element, ...],
+    previous: Created | None = None,
+    push_id: int = PUSH,
 ) -> Created:
     """Set the fake device for some elements."""
     return await push_setup.async_apply(
         cast("EcoDevices3Client", device),
-        push_id=PUSH,
+        push_id=push_id,
         address="192.0.2.20",
         port=8123,
         webhook_path=WEBHOOK,
@@ -151,9 +178,11 @@ def test_push_uri_and_scene_count() -> None:
 
 def test_created_round_trip() -> None:
     """What was created is remembered in the options of the entry."""
-    created = Created((1, 2), (3, 4, 5))
-    assert Created.from_options(created.as_options()) == created
+    for created in (Created((1, 2), (3, 4, 5)), Created((1,), (2,), BEFORE), Created()):
+        assert Created.from_options(created.as_options()) == created
     assert Created.from_options({}) == Created()
+    assert not Created()
+    assert Created(before=BEFORE)
 
 
 async def test_apply(device: FakeDevice) -> None:
@@ -168,6 +197,7 @@ async def test_apply(device: FakeDevice) -> None:
     }
     assert len(created.scene_ids) == 1
     assert len(created.rule_ids) == 4
+    assert created.before == BEFORE
     scene = device.scenes[created.scene_ids[0]]
     assert (scene.name, scene.rule_ids) == ("Home Assistant", created.rule_ids)
     assert [
@@ -234,6 +264,8 @@ async def test_remove_renamed_scene_is_kept(device: FakeDevice) -> None:
 
     assert scene_id in device.scenes
     assert set(device.rules) == {10616832}
+    # The push is as it was before.
+    assert device.push == {"id": PUSH, "address": "192.0.2.99", "port": 8080, "uri": "/old?x=1"}
 
 
 async def test_remove_nothing_asks_nothing(device: FakeDevice) -> None:
@@ -283,6 +315,7 @@ async def test_refused_step_is_undone(device: FakeDevice, call: str) -> None:
     assert (raised.value.reason, raised.value.left) == ("refused", Created())
     assert set(device.scenes) == {10551296}
     assert set(device.rules) == {10616832}
+    assert device.uris[PUSH] == "/old?x=1"
 
 
 async def test_refused_step_that_cannot_be_undone(device: FakeDevice) -> None:
@@ -294,6 +327,7 @@ async def test_refused_step_that_cannot_be_undone(device: FakeDevice) -> None:
 
     assert raised.value.reason == "refused"
     assert raised.value.left.scene_ids == ()
+    assert raised.value.left.before == BEFORE
     assert set(raised.value.left.rule_ids) == set(device.rules) - {10616832}
 
 
@@ -305,3 +339,63 @@ async def test_remove_fails(device: FakeDevice) -> None:
         await push_setup.async_remove(cast("EcoDevices3Client", device), created)
 
     assert (raised.value.reason, raised.value.left) == ("cannot_connect", created)
+
+
+async def test_request_not_kept_by_the_device(device: FakeDevice) -> None:
+    """A request the device cut short is undone: it would call a wrong address."""
+    device.truncate = True
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, push_setup.elements_of({"relays": ["1"]}, ED3))
+
+    assert (raised.value.reason, raised.value.left) == ("refused", Created())
+    assert len(device.rules) == 1
+
+
+async def test_same_push_keeps_its_first_memory(device: FakeDevice) -> None:
+    """Choosing again does not take the settings of Home Assistant for the old ones."""
+    first = await apply(device, push_setup.elements_of({"relays": ["1"]}, ED3))
+    second = await apply(device, push_setup.elements_of({"relays": ["2"]}, ED3), first)
+
+    assert second.before == BEFORE
+
+
+async def test_other_push_puts_the_first_one_back(device: FakeDevice) -> None:
+    """Changing push gives the first one its settings back and remembers the new one."""
+    first = await apply(device, push_setup.elements_of({"relays": ["1"]}, ED3))
+    second = await apply(
+        device, push_setup.elements_of({"relays": ["1"]}, ED3), first, push_id=OTHER_PUSH
+    )
+
+    assert device.uris[PUSH] == "/old?x=1"
+    assert second.before == PushBefore(OTHER_PUSH, "", 80, "")
+    assert device.uris[OTHER_PUSH].startswith(WEBHOOK)
+
+
+async def test_earlier_setup_without_memory(device: FakeDevice) -> None:
+    """A push changed before anything was remembered is not taken as its old self."""
+    first = await apply(device, push_setup.elements_of({"relays": ["1"]}, ED3))
+    forgotten = Created(first.scene_ids, first.rule_ids)
+    second = await apply(device, push_setup.elements_of({"relays": ["2"]}, ED3), forgotten)
+
+    assert second.before is None
+
+
+async def test_vanished_push_is_not_put_back(device: FakeDevice) -> None:
+    """A push deleted by the user is not written to when removing."""
+    created = await apply(device, push_setup.elements_of({"relays": ["1"]}, ED3))
+    device.pushes = []
+    device.push = {}
+
+    await push_setup.async_remove(cast("EcoDevices3Client", device), created)
+
+    assert device.push == {}
+
+
+async def test_previous_setup_cannot_be_removed(device: FakeDevice) -> None:
+    """Nothing new is written when the previous setup cannot be removed."""
+    first = await apply(device, push_setup.elements_of({"relays": ["1"]}, ED3))
+    device.fail["delete_rule"] = EcoDevices3ConnectionError("x")
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, push_setup.elements_of({"relays": ["2"]}, ED3), first)
+
+    assert (raised.value.reason, raised.value.left) == ("cannot_connect", first)

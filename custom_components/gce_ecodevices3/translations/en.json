@@ -305,10 +305,10 @@
       "invalid_auth": "The device refused the API key.",
       "invalid_response": "The device answered, but not like an EcoDevices 3.",
       "no_local_address": "Home Assistant does not know its own address on the local network. Set the local network URL in Settings > System > Network, then try again.",
-      "no_push": "The EcoDevices 3 has no push. Create an empty one in its web interface (Objects > Push), then try again: a push cannot be created from here.",
+      "no_push": "The EcoDevices 3 has no push. Create an empty one in its web interface, menu Objects > Notification (Objets > Notification in French), then try again: a push cannot be created from here.",
       "nothing_to_follow": "The EcoDevices 3 gave no relay and no input to follow.",
       "push_gone": "The chosen push no longer exists on the EcoDevices 3. Nothing was changed.",
-      "refused": "The EcoDevices 3 refused a change. What had just been created was removed again; check the scenes and rules in its web interface, then try again."
+      "refused": "The EcoDevices 3 refused a change, or did not keep the request of the push. What had just been created was removed again; check the push, the scenes and the rules in its web interface, then try again with fewer lines ticked."
     },
     "error": {
       "nothing_selected": "Tick at least one relay or one input."
@@ -349,7 +349,7 @@
         "data_description": {
           "push_id": "The pushes found on the EcoDevices 3. Pick one that nothing else uses."
         },
-        "description": "The EcoDevices 3 can call Home Assistant as soon as a relay or an input changes, instead of waiting for the next reading. Choose the push it will use for that. Its address, port and request will be replaced.",
+        "description": "The EcoDevices 3 can call Home Assistant as soon as a relay or an input changes, instead of waiting for the next reading. Choose the push it will use for that. Its address, port and request will be replaced.\n\nA push is created in the web interface of the EcoDevices 3, menu Objects > Notification (Objets > Notification in French). Create an empty one there first if the one you want is not listed.",
         "title": "Push of the EcoDevices 3"
       },
       "push_in_use": {
@@ -357,7 +357,7 @@
         "title": "This push is already in use"
       },
       "remove": {
-        "description": "The {rules} rules and {scenes} scene(s) created on the EcoDevices 3 will be deleted. Nothing else is touched.\n\nThe push itself is kept, with the address of Home Assistant: it cannot be put back as it was before. It is no longer sent.",
+        "description": "The {rules} rules and {scenes} scene(s) created on the EcoDevices 3 will be deleted. Nothing else is touched.\n\nThe push gets back the address and the request it had before, when they are known. A push set by an earlier version of the integration is kept as it is: it is simply no longer sent.",
         "title": "Remove"
       }
     }

@@ -6,7 +6,8 @@ both send the same push. The push carries the state of everything followed, so
 one call says it all.
 
 Only what was created here is ever removed: the identifiers are remembered, and
-each one is checked against what the device holds before it is deleted.
+each one is checked against what the device holds before it is deleted. The push
+is remembered as it was before its first change, and put back when removing.
 """
 
 from __future__ import annotations
@@ -21,15 +22,18 @@ from .api import (
     EcoDevices3Client,
     EcoDevices3ConnectionError,
     EcoDevices3Error,
+    EcoDevices3ResponseError,
 )
 from .const import (
     CONF_CREATED_RULES,
     CONF_CREATED_SCENES,
     CONF_METER_PULSES,
     CONF_PULSES,
+    CONF_PUSH_BEFORE,
     CONF_RELAYS,
     CONF_X8R_RELAYS,
 )
+from .models import Push
 
 SCENE_NAME: Final = "Home Assistant"
 RULE_PREFIX: Final = "HA "
@@ -37,6 +41,9 @@ RULE_PREFIX: Final = "HA "
 RULES_PER_ELEMENT: Final = 2
 _ELEMENTS_PER_SCENE: Final = scenario.RULES_PER_SCENE // RULES_PER_ELEMENT
 _INDEX_MASK: Final = 0xFFFF
+
+# Port given back to a push that had none.
+DEFAULT_PUSH_PORT: Final = 80
 
 REASON_PUSH_GONE: Final = "push_gone"
 REASON_REFUSED: Final = "refused"
@@ -54,26 +61,52 @@ class Element:
 
 
 @dataclass(frozen=True, slots=True)
+class PushBefore:
+    """A push as it was before the integration changed it."""
+
+    push_id: int
+    address: str
+    port: int
+    uri: str
+
+
+@dataclass(frozen=True, slots=True)
 class Created:
-    """Scenes and rules created on the device by the integration."""
+    """What the integration changed on the device: scenes, rules and the push."""
 
     scene_ids: tuple[int, ...] = ()
     rule_ids: tuple[int, ...] = ()
+    before: PushBefore | None = None
+    """The push as it was, ``None`` when it is not known or already put back."""
+
+    def __bool__(self) -> bool:
+        """Tell whether anything is left to remove or to put back."""
+        return bool(self.scene_ids or self.rule_ids or self.before)
 
     @classmethod
     def from_options(cls, options: Mapping[str, Any]) -> Created:
         """Return what the options of an entry remember."""
+        before = options.get(CONF_PUSH_BEFORE)
         return cls(
             scene_ids=tuple(options.get(CONF_CREATED_SCENES, ())),
             rule_ids=tuple(options.get(CONF_CREATED_RULES, ())),
+            before=PushBefore(**before) if before else None,
         )
 
-    def as_options(self) -> dict[str, list[int]]:
+    def as_options(self) -> dict[str, Any]:
         """Return the options that remember this."""
-        return {
+        options: dict[str, Any] = {
             CONF_CREATED_SCENES: list(self.scene_ids),
             CONF_CREATED_RULES: list(self.rule_ids),
         }
+        if self.before:
+            options[CONF_PUSH_BEFORE] = {
+                "push_id": self.before.push_id,
+                "address": self.before.address,
+                "port": self.before.port,
+                "uri": self.before.uri,
+            }
+        return options
 
 
 class PushSetupError(Exception):
@@ -148,12 +181,71 @@ def _reason(err: EcoDevices3Error) -> str:
     return REASON_CANNOT_CONNECT if isinstance(err, EcoDevices3ConnectionError) else REASON_REFUSED
 
 
+async def _async_put_back(client: EcoDevices3Client, before: PushBefore | None) -> None:
+    """Give a push the address and the request it had, if it still exists."""
+    if before is None:
+        return
+    if before.push_id in {push.object_id for push in await client.async_get_pushes()}:
+        await client.async_set_push(
+            before.push_id, address=before.address, port=before.port, uri=before.uri
+        )
+
+
 async def async_remove(client: EcoDevices3Client, created: Created) -> None:
-    """Remove the scenes and rules created on the device, and nothing else."""
+    """Remove the scenes and rules created on the device, and put the push back."""
     try:
         await _async_delete(client, created)
+        await _async_put_back(client, created.before)
     except EcoDevices3Error as err:
         raise PushSetupError(_reason(err), created) from err
+
+
+async def _async_before(
+    client: EcoDevices3Client, push_id: int, previous: Created, pushes: Sequence[Push]
+) -> PushBefore | None:
+    """Return the push as it was before the integration, putting another one back.
+
+    A push already changed by an earlier setup that kept no memory of it cannot
+    be read as it was: nothing is remembered for it.
+    """
+    if previous.before and previous.before.push_id == push_id:
+        return previous.before
+    await _async_put_back(client, previous.before)
+    if previous.before is None and (previous.scene_ids or previous.rule_ids):
+        return None
+    push = next(push for push in pushes if push.object_id == push_id)
+    return PushBefore(
+        push_id=push_id,
+        address=push.address or "",
+        port=push.port or DEFAULT_PUSH_PORT,
+        uri=await client.async_get_push_request(push_id) or "",
+    )
+
+
+async def _async_create(
+    client: EcoDevices3Client,
+    elements: Sequence[Element],
+    target: int,
+    scene_ids: list[int],
+    rule_ids: list[int],
+) -> None:
+    """Create the rules and their scenes; what is created is added to the lists at once."""
+    for position, chunk in enumerate(batched(elements, _ELEMENTS_PER_SCENE, strict=False)):
+        in_scene: list[int] = []
+        for element in chunk:
+            for state, operators in (("on", ()), ("off", (scenario.OPERATOR_NOT,))):
+                rule_id = await client.async_create_rule(
+                    f"{RULE_PREFIX}{element.key} {state}",
+                    (*operators, element.source),
+                    (scenario.ACTION_SET_ON, target),
+                )
+                rule_ids.append(rule_id)
+                in_scene.append(rule_id)
+        scene_id = await client.async_create_scene(
+            SCENE_NAME if not position else f"{SCENE_NAME} {position + 1}"
+        )
+        scene_ids.append(scene_id)
+        await client.async_set_scene_rules(scene_id, in_scene)
 
 
 async def async_apply(  # noqa: PLR0913 - one value per setting of the push
@@ -169,7 +261,8 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
     """Set the push, then create the scenes and rules that send it.
 
     What was created before is removed first. When the device refuses a step,
-    what this call created is removed again and the error says what is left.
+    what this call created is removed again, the push is put back, and the
+    error says what is left.
     """
     try:
         pushes = await client.async_get_pushes()
@@ -177,36 +270,31 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
         raise PushSetupError(_reason(err), previous) from err
     if push_id not in {push.object_id for push in pushes}:
         raise PushSetupError(REASON_PUSH_GONE, previous)
-    await async_remove(client, previous)
+    try:
+        await _async_delete(client, previous)
+        before = await _async_before(client, push_id, previous, pushes)
+    except EcoDevices3Error as err:
+        raise PushSetupError(_reason(err), previous) from err
 
     target = scenario.push_send(push_id)
+    uri = push_uri(webhook_path, elements)
     scene_ids: list[int] = []
     rule_ids: list[int] = []
+    written = False
     try:
-        await client.async_set_push(
-            push_id, address=address, port=port, uri=push_uri(webhook_path, elements)
-        )
-        for position, chunk in enumerate(batched(elements, _ELEMENTS_PER_SCENE, strict=False)):
-            in_scene: list[int] = []
-            for element in chunk:
-                for state, operators in (("on", ()), ("off", (scenario.OPERATOR_NOT,))):
-                    rule_id = await client.async_create_rule(
-                        f"{RULE_PREFIX}{element.key} {state}",
-                        (*operators, element.source),
-                        (scenario.ACTION_SET_ON, target),
-                    )
-                    rule_ids.append(rule_id)
-                    in_scene.append(rule_id)
-            scene_id = await client.async_create_scene(
-                SCENE_NAME if not position else f"{SCENE_NAME} {position + 1}"
-            )
-            scene_ids.append(scene_id)
-            await client.async_set_scene_rules(scene_id, in_scene)
+        await client.async_set_push(push_id, address=address, port=port, uri=uri)
+        written = True
+        if await client.async_get_push_request(push_id) != uri:
+            # Too long for the device, most likely: it would call a wrong address.
+            raise EcoDevices3ResponseError("The device did not keep the request of the push")
+        await _async_create(client, elements, target, scene_ids, rule_ids)
     except EcoDevices3Error as err:
-        made = Created(tuple(scene_ids), tuple(rule_ids))
+        made = Created(tuple(scene_ids), tuple(rule_ids), before)
         try:
             await _async_delete(client, made)
+            if written:
+                await _async_put_back(client, before)
         except EcoDevices3Error:
             raise PushSetupError(_reason(err), made) from err
         raise PushSetupError(_reason(err)) from err
-    return Created(tuple(scene_ids), tuple(rule_ids))
+    return Created(tuple(scene_ids), tuple(rule_ids), before)
