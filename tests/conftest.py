@@ -123,6 +123,16 @@ _REAL_NETWORK_TESTS = {"test_api", "test_discovery"}
 
 
 @pytest.fixture(autouse=True)
+def latest_firmware() -> Iterator[AsyncMock]:
+    """Replace the reading of the list of firmwares on the site of GCE."""
+    with patch(
+        "custom_components.gce_ecodevices3.update.async_latest_firmware",
+        AsyncMock(return_value="1.4.0"),
+    ) as latest:
+        yield latest
+
+
+@pytest.fixture(autouse=True)
 def discovered(request: pytest.FixtureRequest) -> Iterator[list[DiscoveredDevice]]:
     """Replace the network search; tests add to the list the devices it must find."""
     devices: list[DiscoveredDevice] = []

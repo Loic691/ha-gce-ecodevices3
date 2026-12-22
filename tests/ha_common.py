@@ -52,6 +52,7 @@ def daily_path(position: int) -> tuple[str, str]:
     return (f"{LOGGERS_PATH}/{851968 + position}", "filter_logs")
 
 
+MEMORY_PATH = "/api/system/globalUsage"
 _FIXTURES: dict[str | tuple[str, str], str] = {
     ED3_PATH: "ed3.json",
     TIC_PATH: "tic_state.json",
@@ -61,6 +62,7 @@ _FIXTURES: dict[str | tuple[str, str], str] = {
     X8R_PATH: "x8r.json",
     TARIFFS_PATH: "tariffs.json",
     WEATHER_PATH: "weather.json",
+    MEMORY_PATH: "memory.json",
 }
 
 

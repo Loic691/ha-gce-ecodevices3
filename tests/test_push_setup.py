@@ -214,30 +214,74 @@ def test_elements_of_options() -> None:
 
 
 def test_push_uri_and_scene_name() -> None:
-    """The push says which one it is and lists its states; its scene is named after it."""
+    """The push names each state it sends; its scene is named after it."""
     elements = push_setup.elements_of({"relays": ["1", "2"]}, ED3)
-    assert (
-        push_setup.push_uri(WEBHOOK, PUSH, elements)
-        == f"{WEBHOOK}?push={PUSH}&s=$159383584$,$159383585$"
-    )
-    assert push_setup.push_uri(WEBHOOK, PUSH, ()) == WEBHOOK
-    assert push_setup.scene_name("Garden", PUSH) == "Home Assistant - Garden"
-    assert push_setup.scene_name(None, PUSH) == f"Home Assistant - {PUSH}"
+    assert push_setup.push_uri(WEBHOOK, elements) == f"{WEBHOOK}?r1=$159383584$&r2=$159383585$"
+    assert push_setup.push_uri(WEBHOOK, ()) == WEBHOOK
+    assert push_setup.scene_name("Garden", PUSH) == "HA Garden"
+    assert push_setup.scene_name(None, PUSH) == f"HA {PUSH}"
     # A long name is cut, never in the middle of a character.
-    assert push_setup.scene_name("é" * 40, PUSH) == "Home Assistant - " + "é" * 11
+    assert push_setup.scene_name("é" * 40, PUSH) == "HA " + "é" * 10
 
 
-def test_groups_of_options() -> None:
-    """Each push has its own lines and its own scene and rules."""
-    options = {
-        "pushes": {
-            "7": {"relays": ["2"], "created_scenes": [1], "created_rules": [2, 3]},
-            "8": {"pulses": ["4"], "created_scenes": [4], "created_rules": [5]},
-        }
+async def test_what_is_set_is_read_on_the_device(device: FakeDevice) -> None:
+    """Nothing is remembered: the scene, the rules and the lines of a push are found again."""
+    options = {"relays": ["2"], "pulses": ["3"], "x8r_relays": ["4259840:3"]}
+    created = await apply(device, options)
+    scenes, rules = tuple(device.scenes.values()), tuple(device.rules.values())
+
+    found = push_setup.created_for(scenes, rules, PUSH, "Push N°1")
+    assert (set(found.scene_ids), set(found.rule_ids)) == (
+        set(created.scene_ids),
+        set(created.rule_ids),
+    )
+    # The rule and the scene of the user are not the ones of the integration.
+    assert USER_RULE not in found.rule_ids
+    assert USER_SCENE not in found.scene_ids
+    assert push_setup.created_for(scenes, rules, OTHER_PUSH, "Push N°2") == Created()
+
+    sources = push_setup.sources_of(
+        {"relays": ["1", "2"], "pulses": ["3"], "meter_pulses": ["1"], "x8r_relays": ["4259840:3"]},
+        ED3,
+    )
+    followed, sound = push_setup.followed_on_device(scenes, rules, found, sources)
+    assert sound
+    assert followed == {
+        "relays": ["2"],
+        "x8r_relays": ["4259840:3"],
+        "pulses": ["3"],
+        "meter_pulses": [],
     }
-    assert push_setup.all_created(options) == Created((1, 4), (2, 3, 5))
-    assert push_setup.all_created({}) == Created()
-    assert push_setup.followed_keys(options, ED3) == {"7": ["r2"], "8": ["p4"]}
+
+
+async def test_unsound_setup_is_told(device: FakeDevice) -> None:
+    """A rule out of the scene, a missing rule or a second scene: the setup is not sound."""
+    created = await apply(device, {"relays": ["1", "2"]})
+    sources = push_setup.sources_of({"relays": ["1", "2"]}, ED3)
+    scene_id = created.scene_ids[0]
+
+    def read() -> tuple[dict[str, list[str]], bool]:
+        scenes, rules = tuple(device.scenes.values()), tuple(device.rules.values())
+        found = push_setup.created_for(scenes, rules, PUSH, "Push N°1")
+        return push_setup.followed_on_device(scenes, rules, found, sources)
+
+    assert read()[1]
+    # A rule out of its scene, as after a setup that stopped half-way.
+    await device.async_set_scene_rules(scene_id, list(created.rule_ids[:3]))
+    followed, sound = read()
+    assert (followed["relays"], sound) == (["1", "2"], False)
+    # A rule deleted by hand: the line has one rule left.
+    await device.async_delete_rule(created.rule_ids[3])
+    followed, sound = read()
+    assert (followed["relays"], sound) == (["1", "2"], False)
+    # An empty scene bearing the name of the scene of the push is one of its own.
+    await device.async_create_scene("HA Push N°1")
+    scenes, rules = tuple(device.scenes.values()), tuple(device.rules.values())
+    assert len(push_setup.created_for(scenes, rules, PUSH, "Push N°1").scene_ids) == 2
+    # A rule on something the device no longer has is not sound either.
+    assert not push_setup.followed_on_device(
+        scenes, rules, push_setup.created_for(scenes, rules, PUSH, "Push N°1"), {}
+    )[1]
 
 
 def test_pushed_states() -> None:
@@ -246,25 +290,7 @@ def test_pushed_states() -> None:
         "r1": True,
         "p2": False,
     }
-    keys = {"7": ["r1", "r2", "x0r3"], "8": ["p1"]}
-    assert push_setup.pushed_states({"push": "7", "s": "ON,off,ON"}, keys) == {
-        "r1": True,
-        "r2": False,
-        "x0r3": True,
-    }
-    # A state that is not one is left out; a name given beside the list is read as well.
-    assert push_setup.pushed_states({"push": "7", "s": "ON,,x", "p1": "OFF"}, keys) == {
-        "r1": True,
-        "p1": False,
-    }
-    # A list of another length comes from another choice of lines.
-    assert push_setup.pushed_states({"push": "7", "s": "ON,OFF"}, keys) == {}
-    assert push_setup.pushed_states({"push": "8", "s": "OFF"}, keys) == {"p1": False}
-    # A push that is not set here, or that does not say which one it is, lists nothing.
-    assert push_setup.pushed_states({"push": "9", "s": "ON"}, keys) == {}
-    assert push_setup.pushed_states({"s": "ON"}, keys) == {}
-    assert push_setup.pushed_states({"s": "ON"}) == {}
-    assert push_setup.pushed_states({}, keys) == {}
+    assert push_setup.pushed_states({}) == {}
 
 
 def test_max_elements() -> None:
@@ -277,13 +303,14 @@ def test_max_elements() -> None:
     elements = push_setup.elements_of(every, ED3)
     path = "/api/webhook/" + "a" * 64
     assert len(elements) == 14
-    assert push_setup.max_elements(path, PUSH, elements) == push_setup.MAX_ELEMENTS == 6
-    assert push_setup.max_elements(path, PUSH, elements[:2]) == 2
+    assert push_setup.max_elements(path, elements) == push_setup.MAX_ELEMENTS == 6
+    assert push_setup.max_elements(path, elements[:2]) == 2
+    # Six states with their names take 86 characters after the address of the webhook.
     long = "/" + "a" * 170
-    assert push_setup.max_elements(long, PUSH, elements) == 5
-    assert len(push_setup.push_uri(long, PUSH, elements[:5])) <= push_setup.MAX_REQUEST
-    assert len(push_setup.push_uri(long, PUSH, elements[:6])) > push_setup.MAX_REQUEST
-    assert push_setup.max_elements("/" + "a" * 300, PUSH, elements) == 0
+    assert push_setup.max_elements(long, elements) == 5
+    assert len(push_setup.push_uri(long, elements[:5])) <= push_setup.MAX_REQUEST
+    assert len(push_setup.push_uri(long, elements[:6])) > push_setup.MAX_REQUEST
+    assert push_setup.max_elements("/" + "a" * 300, elements) == 0
 
 
 async def test_request_too_long_is_not_sent(device: FakeDevice) -> None:
@@ -315,7 +342,9 @@ async def test_refused_push_leaves_nothing_to_put_back(device: FakeDevice) -> No
     device.fail["set_push"] = EcoDevices3ConnectionError("x")
     with pytest.raises(PushSetupError) as raised:
         await apply(device, {"relays": ["1"]})
-    assert (raised.value.reason, raised.value.left) == ("cannot_connect", Created(before=BEFORE))
+    left = raised.value.left
+    assert (raised.value.reason, left.before, left.rule_ids) == ("cannot_connect", BEFORE, ())
+    assert len(left.scene_ids) == 1
 
 
 async def test_refused_push_keeps_an_older_memory(device: FakeDevice) -> None:
@@ -327,32 +356,24 @@ async def test_refused_push_keeps_an_older_memory(device: FakeDevice) -> None:
     assert (raised.value.reason, raised.value.left) == ("refused", first)
 
 
-def test_created_round_trip() -> None:
-    """What was created is remembered in the options of the entry."""
-    for created in (Created((1, 2), (3, 4, 5)), Created((1,), (2,), BEFORE), Created()):
-        assert Created.from_options(created.as_options()) == created
-    assert Created.from_options({}) == Created()
-    assert not Created()
-    assert Created(before=BEFORE)
-
-
 async def test_apply(device: FakeDevice) -> None:
     """Two rules per element send the push; the rest of the device is untouched."""
     created = await apply(device, {"relays": ["1", "2"]})
 
-    assert device.log[0] == (
+    assert device.log[1] == (
         "set_push",
         PUSH,
         "192.0.2.20",
         8123,
-        f"{WEBHOOK}?push={PUSH}&s=$159383584$,$159383585$",
+        f"{WEBHOOK}?r1=$159383584$&r2=$159383585$",
     )
     # Each pair of rules is put in the scene as soon as it exists.
+    # The scene comes first, then the push, then each pair of rules, put in the scene at once.
     assert device.calls() == [
+        "create_scene",
         "set_push",
         "create_rule",
         "create_rule",
-        "create_scene",
         "set_scene_rules",
         "create_rule",
         "create_rule",
@@ -361,7 +382,7 @@ async def test_apply(device: FakeDevice) -> None:
     assert len(created.scene_ids) == 1
     assert created.before == BEFORE
     scene = device.scenes[created.scene_ids[0]]
-    assert (scene.name, scene.rule_ids) == ("Home Assistant", created.rule_ids)
+    assert (scene.name, scene.rule_ids) == ("HA", created.rule_ids)
     assert [
         (rule.name, rule.inputs, rule.outputs)
         for rule in (device.rules[rule_id] for rule_id in created.rule_ids)
@@ -378,11 +399,11 @@ async def test_apply(device: FakeDevice) -> None:
 async def test_apply_six_elements_fill_one_scene(device: FakeDevice) -> None:
     """Six elements fill the one scene of the push, named as asked."""
     options = {"relays": ["1"], "x8r_relays": [f"4259840:{n}" for n in range(1, 6)]}
-    created = await apply(device, options, scene="Home Assistant - Garden")
+    created = await apply(device, options, scene="HA Garden")
 
     names = [device.scenes[scene_id].name for scene_id in created.scene_ids]
     sizes = [len(device.scenes[scene_id].rule_ids) for scene_id in created.scene_ids]
-    assert names == ["Home Assistant - Garden"]
+    assert names == ["HA Garden"]
     assert sizes == [12]
 
 
@@ -457,9 +478,7 @@ async def test_remove_only_what_was_created(device: FakeDevice) -> None:
     rule = device.rules[renamed]
     device.rules[renamed] = Rule(renamed, "Mine now", rule.inputs, rule.outputs, is_enabled=True)
     # The user added one of their own rules to the scene.
-    device.scenes[scene_id] = Scene(
-        scene_id, "Home Assistant", (*created.rule_ids, USER_RULE), is_enabled=True
-    )
+    device.scenes[scene_id] = Scene(scene_id, "HA", (*created.rule_ids, USER_RULE), is_enabled=True)
     remembered = Created((scene_id, 999), (*created.rule_ids, 998), created.before)
 
     left = await remove(device, remembered)
@@ -491,7 +510,7 @@ async def test_user_scene_lost_stops_everything(device: FakeDevice) -> None:
         await apply(device, {"relays": ["1", "2"]})
 
     assert raised.value.reason == "others_changed"
-    assert device.calls() == ["set_push", "create_rule"]
+    assert device.calls() == ["create_scene", "set_push", "create_rule"]
     # The rule created just before is remembered, to be removed later.
     assert len(raised.value.left.rule_ids) == 1
     assert raised.value.left.before == BEFORE
@@ -544,12 +563,6 @@ async def test_device_cannot_be_read(
     with pytest.raises(PushSetupError) as raised:
         await push_setup.async_snapshot(client_of(device), previous)
     assert (raised.value.reason, raised.value.left) == (reason, previous)
-    with pytest.raises(PushSetupError) as raised:
-        await push_setup.async_missing(client_of(device), {"scenes": [], "rules": []})
-    assert raised.value.reason == reason
-    with pytest.raises(PushSetupError) as raised:
-        await push_setup.async_restore(client_of(device), {"scenes": [], "rules": []})
-    assert raised.value.reason == reason
 
 
 @pytest.mark.parametrize("call", ["set_push", "create_rule", "create_scene", "set_scene_rules"])
@@ -567,20 +580,68 @@ async def test_refused_step_stops_as_it_is(device: FakeDevice, call: str) -> Non
     assert USER_SCENE in device.scenes
 
 
+async def test_refused_scene_writes_nothing_else(device: FakeDevice) -> None:
+    """The scene is created first: when the device refuses it, nothing else was sent."""
+    device.fail["create_scene"] = EcoDevices3ResponseError("x")
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, {"relays": ["1", "2"]})
+
+    assert (raised.value.reason, raised.value.left) == ("refused", Created())
+    assert device.log == []
+    assert device.uris[PUSH] == "/old?x=1"
+
+
+async def test_first_setup_refused_half_way_is_cleaned(device: FakeDevice) -> None:
+    """A first setup that the device stops leaves nothing behind, and the push as it was."""
+    device.fail["create_rule"] = EcoDevices3ResponseError("x")
+    device.fail_after["create_rule"] = 3
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, {"relays": ["1", "2"]})
+
+    assert (raised.value.reason, raised.value.left) == ("refused", Created())
+    assert set(device.scenes) == {USER_SCENE}
+    assert set(device.rules) == {USER_RULE}
+    assert device.log[-1] == ("set_push", PUSH, "192.0.2.99", 8080, "/old?x=1")
+
+
+async def test_first_setup_that_cannot_be_cleaned_is_remembered(device: FakeDevice) -> None:
+    """When the cleaning is refused as well, what stays on the device is remembered."""
+    device.fail["create_rule"] = EcoDevices3ResponseError("x")
+    device.fail["delete_scene"] = EcoDevices3ResponseError("x")
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, {"relays": ["1"]})
+
+    left = raised.value.left
+    # The push is still the one of Home Assistant: its old settings stay in memory.
+    assert (raised.value.reason, left.rule_ids, left.before) == ("refused", (), BEFORE)
+    assert set(left.scene_ids) == set(device.scenes) - {USER_SCENE}
+
+
+async def test_change_refused_half_way_is_left_to_finish(device: FakeDevice) -> None:
+    """A setup that already worked is not undone by a change that fails."""
+    created = await apply(device, {"relays": ["1"]})
+    device.fail["create_rule"] = EcoDevices3ResponseError("x")
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, {"relays": ["1", "2"]}, created)
+
+    assert (raised.value.reason, raised.value.left) == ("refused", created)
+    assert set(created.rule_ids) <= set(device.rules)
+
+
 async def test_interrupted_setup_is_finished_later(device: FakeDevice) -> None:
-    """Rules left without a scene by a failure are placed at the next try."""
-    device.fail["create_scene"] = EcoDevices3ConnectionError("x")
+    """Rules left out of the scene by a device that stopped answering are placed later."""
+    device.fail["set_scene_rules"] = EcoDevices3ConnectionError("x")
     with pytest.raises(PushSetupError) as raised:
         await apply(device, {"relays": ["1"]})
     assert raised.value.reason == "cannot_connect"
     left = raised.value.left
-    assert (len(left.rule_ids), left.scene_ids) == (2, ())
+    assert (len(left.rule_ids), len(left.scene_ids)) == (2, 1)
 
     device.fail.clear()
     device.log.clear()
     created = await apply(device, {"relays": ["1"]}, left)
 
-    assert device.calls() == ["set_push", "create_scene", "set_scene_rules"]
+    assert device.calls() == ["set_push", "set_scene_rules"]
     assert created.rule_ids == left.rule_ids
     assert device.scenes[created.scene_ids[0]].rule_ids == left.rule_ids
 
@@ -592,8 +653,8 @@ async def test_request_not_kept_by_the_device(device: FakeDevice) -> None:
         await apply(device, {"relays": ["1"]})
 
     assert (raised.value.reason, raised.value.left) == ("refused", Created())
-    assert device.calls() == ["set_push", "set_push"]
-    assert device.log[-1] == ("set_push", PUSH, "192.0.2.99", 8080, "/old?x=1")
+    assert device.calls() == ["create_scene", "set_push", "set_push", "delete_scene"]
+    assert device.log[2] == ("set_push", PUSH, "192.0.2.99", 8080, "/old?x=1")
     assert len(device.rules) == 1
 
 
@@ -637,34 +698,6 @@ async def test_vanished_push_is_not_put_back(device: FakeDevice) -> None:
 
     assert "set_push" not in device.calls()
     assert left == Created()
-
-
-async def test_missing_and_restore(device: FakeDevice) -> None:
-    """Scenes and rules the device lost are counted, then created again."""
-    device.rules[10616833] = Rule(10616833, "Kept", (1,), (2, 3), is_enabled=True)
-    device.scenes[USER_SCENE] = Scene(
-        USER_SCENE, "Watering", (USER_RULE, 10616833, 777), is_enabled=True
-    )
-    snapshot = await snapshot_of(device)
-    assert await push_setup.async_missing(client_of(device), snapshot) == (0, 0)
-
-    del device.scenes[USER_SCENE]
-    del device.rules[USER_RULE]
-    assert await push_setup.async_missing(client_of(device), snapshot) == (1, 1)
-
-    await push_setup.async_restore(client_of(device), snapshot)
-
-    assert device.calls() == ["create_rule", "create_scene", "set_scene_rules"]
-    new_rule = next(rule for rule in device.rules.values() if rule.name == "Rule N°0")
-    assert (new_rule.inputs, new_rule.outputs) == ((159383584,), (1, 209715200))
-    scene = next(scene for scene in device.scenes.values() if scene.name == "Watering")
-    # The rule created again has a new identifier; a rule that never existed is left out.
-    assert scene.rule_ids == (new_rule.object_id, 10616833)
-
-    # Nothing is created twice.
-    device.log.clear()
-    await push_setup.async_restore(client_of(device), await snapshot_of(device))
-    assert device.log == []
 
 
 async def test_remove_without_memory_of_the_push(device: FakeDevice) -> None:

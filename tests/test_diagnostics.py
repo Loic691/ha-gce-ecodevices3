@@ -9,7 +9,14 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.gce_ecodevices3.diagnostics import async_get_config_entry_diagnostics
 
-from .ha_common import MAC, TIC_CONFIG_PATH, TIC_PATH, USER_INPUT, X8R_PATH, payload_of
+from .ha_common import (
+    MAC,
+    TIC_CONFIG_PATH,
+    TIC_PATH,
+    USER_INPUT,
+    X8R_PATH,
+    payload_of,
+)
 from .test_sensor import setup
 
 REDACTED = "**REDACTED**"
@@ -48,6 +55,12 @@ async def test_diagnostics_hide_what_is_private(hass: HomeAssistant) -> None:
     assert diagnostics["daily_failures"] == 0
     assert diagnostics["weather"]["temperature"] == 4.0
     assert "48.8566" not in text
+    # How full the tables of the device are, and the ones it marks corrupted.
+    assert diagnostics["memory"] == [
+        {"table": "REGLES", "used": 18, "capacity": 128, "corrupted": False, "to_upgrade": True},
+        {"table": "SCENES", "used": 4, "capacity": 32, "corrupted": True, "to_upgrade": None},
+        {"table": "VARIABLES", "used": 0, "capacity": 80, "corrupted": False, "to_upgrade": None},
+    ]
 
 
 async def test_diagnostics_of_a_bare_device(hass: HomeAssistant) -> None:

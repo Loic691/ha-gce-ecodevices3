@@ -1,0 +1,6 @@
+[
+  {"name": "REGLES", "used": 18, "capacity": 128, "bCorrupted": false, "bUpgrade": true},
+  {"name": "SCENES", "used": 4, "capacity": 32, "bCorrupted": true},
+  {"name": "VARIABLES", "used": 0, "capacity": 80, "bCorrupted": false},
+  {"used": 1}
+]

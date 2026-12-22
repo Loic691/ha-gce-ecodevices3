@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 import json
+import logging
 import math
 from typing import Any, Final
 
@@ -53,6 +54,19 @@ _AUTH_STATUSES: Final = frozenset({401, 403})
 # or rejects the exchange. Only that failure is retried.
 _PERIOD_LOG_ATTEMPTS: Final = 5
 _EXTRA_RESPONSE_MARKER: Final = "Connection: close"
+
+
+_LOGGER = logging.getLogger(__name__)
+
+# Never written to the log: the request of a push holds the address of the webhook.
+_HIDDEN_FIELDS: Final = frozenset({"Uri"})
+
+
+def _loggable(payload: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return what is sent, without what must not be written to the log."""
+    if payload is None:
+        return None
+    return {key: "***" if key in _HIDDEN_FIELDS else value for key, value in payload.items()}
 
 
 class EcoDevices3Error(Exception):
@@ -238,6 +252,10 @@ class EcoDevices3Client:
         """Send a request, a GET unless told otherwise, and return the decoded JSON response."""
         query = {**(params or {}), "ApiKey": self._api_key}
         url = self._base.with_path(path)
+        # Every reading and every change can be followed in the debug log. The API key
+        # and the address of the device are never written, nor what the device answers:
+        # it may hold the address of the webhook or where the device is.
+        sent = (method, path, dict(params or {}), _loggable(payload))
         while True:
             attempts -= 1
             try:
@@ -254,15 +272,19 @@ class EcoDevices3Client:
             except aiohttp.ClientResponseError as err:
                 if attempts > 0 and _EXTRA_RESPONSE_MARKER in err.message:
                     continue
+                _LOGGER.debug("%s %s %s %s: malformed HTTP response", *sent)
                 raise EcoDevices3ResponseError("Malformed HTTP response") from None
             except TimeoutError:
+                _LOGGER.debug("%s %s %s %s: no answer in time", *sent)
                 raise EcoDevices3ConnectionError("Timeout while waiting for the device") from None
             except aiohttp.ClientError as err:
+                _LOGGER.debug("%s %s %s %s: %s", *sent, type(err).__name__)
                 raise EcoDevices3ConnectionError(
                     f"Cannot reach the device ({type(err).__name__})"
                 ) from None
             break
 
+        _LOGGER.debug("%s %s %s %s: HTTP %s, %s bytes", *sent, status, len(body))
         if status in _AUTH_STATUSES:
             raise EcoDevices3AuthError("The device refused the API key")
         if status not in _OK_STATUSES:
@@ -476,6 +498,26 @@ class EcoDevices3Client:
                 )
             )
         return tuple(extensions)
+
+    async def async_get_memory(self) -> list[dict[str, Any]]:
+        """Return how full each table of the device is, and whether it is marked corrupted.
+
+        The device works the mark out when it starts, not afterwards. The route is
+        not in the API documentation of the manufacturer.
+        """
+        return [
+            {
+                "table": name,
+                "used": _integer(payload.get("used")),
+                "capacity": _integer(payload.get("capacity")),
+                "corrupted": _boolean(payload.get("bCorrupted")),
+                # Set when the table was written by an older firmware and waits for
+                # the upgrade the web interface of the device offers.
+                "to_upgrade": _boolean(payload.get("bUpgrade")),
+            }
+            for payload in _mappings(await self._request("/api/system/globalUsage"))
+            if (name := _text(payload.get("name"))) is not None
+        ]
 
     async def async_get_pushes(self) -> tuple[Push, ...]:
         """Return the push objects, without the path they call nor their credentials."""

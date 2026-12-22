@@ -7,9 +7,11 @@ both send the same push. The push carries the state of everything it follows.
 A push has one scene, and a scene of the device holds twelve rules: a push
 therefore follows six relays or inputs at most. More of them need another push.
 
-Only what was created here is ever removed: the identifiers are remembered, and
-each one is checked against what the device holds before it is deleted. The push
-is remembered as it was before its first change, and put back when removing.
+Nothing is remembered in Home Assistant: what is set is read on the device each
+time, so that a change made in the web interface of the device is seen as it is.
+A rule belongs to a push when its name starts with ``HA `` and all it does is
+send that push; a scene belongs to it when it only holds such rules. Nothing
+else is ever changed or removed.
 
 The device is fragile when written to. Changes are therefore sent one at a
 time, with a pause, and only the ones that are needed: a rule is taken out of
@@ -23,6 +25,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+import logging
 from typing import Any, Final
 
 from . import scenario
@@ -32,29 +35,34 @@ from .api import (
     EcoDevices3Error,
 )
 from .const import (
-    CONF_CREATED_RULES,
-    CONF_CREATED_SCENES,
     CONF_METER_PULSES,
     CONF_PULSES,
-    CONF_PUSH_BEFORE,
-    CONF_PUSHES,
     CONF_RELAYS,
     CONF_X8R_RELAYS,
 )
 from .models import Push, Rule, Scene
 
-SCENE_NAME: Final = "Home Assistant"
+_LOGGER = logging.getLogger(__name__)
+
+SCENE_NAME: Final = "HA"
 RULE_PREFIX: Final = "HA "
 # Each relay or input needs two rules: one when it turns on, one when it turns off.
 RULES_PER_ELEMENT: Final = 2
-# A push has one scene: this is how many relays and inputs it can follow.
+# Why six sensors at most per push (a constraint of the GCE scenario engine):
+# - a scenario (scene) of the device only accepts 12 rules;
+# - the engine cannot act on "changed", only on "is on" or "is off", so each
+#   relay or input followed needs 2 rules;
+# - a push keeps to one scene, so that what is written stays readable on the device.
+# 12 rules / 2 rules per sensor = 6 sensors. More of them need one more push.
 MAX_ELEMENTS: Final = scenario.RULES_PER_SCENE // RULES_PER_ELEMENT
-# Longest name of a scene, in bytes, kept well under what the device stores.
-_SCENE_NAME_BYTES: Final = 40
+# Longest name given to a scene, in bytes. The device (firmware 1.4.0) refused
+# to create a scene with a 32 character name, and holds one of 27 bytes: names
+# are kept short, and made of letters, figures and spaces only.
+_SCENE_NAME_BYTES: Final = 24
 _STATE_NAMES: Final = (("on", ()), ("off", (scenario.OPERATOR_NOT,)))
 
 type Snapshot = dict[str, list[list[Any]]]
-"""Scenes and rules of the user, as lists that can be kept in the options of an entry."""
+"""Scenes and rules of the user, noted for the time of one setup."""
 _INDEX_MASK: Final = 0xFFFF
 
 # Port given back to a push that had none.
@@ -63,9 +71,6 @@ DEFAULT_PUSH_PORT: Final = 80
 # How the device writes a state in the call of a push.
 _STATES: Final = {"ON": True, "OFF": False}
 
-# Name of the list of states in the call of the push, and of the push that calls.
-STATES_KEY: Final = "s"
-PUSH_KEY: Final = "push"
 # Longest request the device keeps for a push; one character more is refused (firmware 1.4.0).
 MAX_REQUEST: Final = 255
 
@@ -78,6 +83,8 @@ REASON_REFUSED: Final = "refused"
 REASON_TOO_LONG: Final = "too_long"
 REASON_TOO_MANY: Final = "too_many"
 REASON_CANNOT_CONNECT: Final = "cannot_connect"
+
+ELEMENT_FIELDS: Final = (CONF_RELAYS, CONF_X8R_RELAYS, CONF_PULSES, CONF_METER_PULSES)
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +99,7 @@ class Element:
 
 @dataclass(frozen=True, slots=True)
 class PushBefore:
-    """A push as it was before the integration changed it."""
+    """A push as it was before a setup changed it, kept for the time of that setup."""
 
     push_id: int
     address: str
@@ -102,48 +109,23 @@ class PushBefore:
 
 @dataclass(frozen=True, slots=True)
 class Created:
-    """What the integration changed on the device: scenes, rules and the push."""
+    """What the integration holds on the device for one push: its scene and its rules."""
 
     scene_ids: tuple[int, ...] = ()
     rule_ids: tuple[int, ...] = ()
     before: PushBefore | None = None
-    """The push as it was, ``None`` when it is not known or already put back."""
+    """The push as it was when a setup started, to put it back if that setup fails."""
 
     def __bool__(self) -> bool:
         """Tell whether anything is left to remove or to put back."""
         return bool(self.scene_ids or self.rule_ids or self.before)
-
-    @classmethod
-    def from_options(cls, options: Mapping[str, Any]) -> Created:
-        """Return what the options of an entry remember."""
-        before = options.get(CONF_PUSH_BEFORE)
-        return cls(
-            scene_ids=tuple(options.get(CONF_CREATED_SCENES, ())),
-            rule_ids=tuple(options.get(CONF_CREATED_RULES, ())),
-            before=PushBefore(**before) if before else None,
-        )
-
-    def as_options(self) -> dict[str, Any]:
-        """Return the options that remember this."""
-        options: dict[str, Any] = {
-            CONF_CREATED_SCENES: list(self.scene_ids),
-            CONF_CREATED_RULES: list(self.rule_ids),
-        }
-        if self.before:
-            options[CONF_PUSH_BEFORE] = {
-                "push_id": self.before.push_id,
-                "address": self.before.address,
-                "port": self.before.port,
-                "uri": self.before.uri,
-            }
-        return options
 
 
 class PushSetupError(Exception):
     """The device could not be set, or not completely."""
 
     def __init__(self, reason: str, left: Created | None = None) -> None:
-        """Keep why it failed and what could not be removed afterwards."""
+        """Keep why it failed and what is left on the device afterwards."""
         super().__init__(reason)
         self.reason = reason
         self.left = left or Created()
@@ -164,53 +146,92 @@ def x8r_key(index: int, number: int | str) -> str:
     return f"x{index}r{number}"
 
 
-def pushed_states(
-    query: Mapping[str, str], followed: Mapping[str, Sequence[str]] | None = None
-) -> dict[str, bool]:
+def pushed_states(query: Mapping[str, str]) -> dict[str, bool]:
     """Return the states a call of a push carries; anything else is left out.
 
-    A push set here says which one it is and gives its states in one list, in
-    the order of what it follows. A push made by hand may name each state instead.
+    Each state comes with its name, so nothing has to be remembered to read it.
     """
-    named = dict(query)
-    keys = (followed or {}).get(named.pop(PUSH_KEY, ""), ())
-    listed = named.pop(STATES_KEY, "").split(",")
-    if len(listed) == len(keys):
-        # A list of another length is from another choice of lines: it says nothing sure.
-        named.update(zip(keys, listed, strict=True))
-    return {key: _STATES[value.upper()] for key, value in named.items() if value.upper() in _STATES}
+    return {key: _STATES[value.upper()] for key, value in query.items() if value.upper() in _STATES}
 
 
 def scene_name(push_name: str | None, push_id: int) -> str:
     """Return the name of the scene of a push: it tells which push it sends."""
-    name = f"{SCENE_NAME} - {push_name or push_id}"
-    return name.encode()[:_SCENE_NAME_BYTES].decode(errors="ignore").rstrip(" -")
+    name = f"{SCENE_NAME} {push_name or push_id}"
+    return name.encode()[:_SCENE_NAME_BYTES].decode(errors="ignore").rstrip()
 
 
-def groups_of(options: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """Return what each push follows and what was created for it, by push."""
-    return {key: dict(group) for key, group in options.get(CONF_PUSHES, {}).items()}
+def created_for(
+    scenes: Sequence[Scene], rules: Sequence[Rule], push_id: int, push_name: str | None
+) -> Created:
+    """Find, in what was read on the device, the scene and the rules of a push.
 
-
-def all_created(options: Mapping[str, Any]) -> Created:
-    """Return every scene and rule the integration created, for all the pushes."""
-    groups = [Created.from_options(group) for group in groups_of(options).values()]
-    return Created(
-        tuple(scene for group in groups for scene in group.scene_ids),
-        tuple(rule for group in groups for rule in group.rule_ids),
+    A rule is one of them when its name starts with ``HA `` and all it does is
+    send that push. A scene is one of them when it holds such rules and nothing
+    else, or when it is empty and bears the name given to the scene of that push.
+    """
+    sends = (scenario.ACTION_SET_ON, scenario.push_send(push_id))
+    rule_ids = tuple(
+        rule.object_id
+        for rule in rules
+        if (rule.name or "").startswith(RULE_PREFIX) and rule.outputs == sends
     )
+    name = scene_name(push_name, push_id)
+    scene_ids = tuple(
+        scene.object_id
+        for scene in scenes
+        if (set(scene.rule_ids) <= set(rule_ids) if scene.rule_ids else scene.name == name)
+    )
+    return Created(scene_ids, rule_ids)
 
 
-def followed_keys(options: Mapping[str, Any], ed3_object_id: int | None) -> dict[str, list[str]]:
-    """Return, for each push, the names of what it follows, in the order of its states."""
+def sources_of(
+    candidates: Mapping[str, Sequence[str]], ed3_object_id: int | None
+) -> dict[int, tuple[str, str]]:
+    """Return, for the source of each relay or input that can be followed, its field and value."""
     return {
-        key: [element.key for element in elements_of(group, ed3_object_id)]
-        for key, group in groups_of(options).items()
+        element.source: (field, value)
+        for field in ELEMENT_FIELDS
+        for value in candidates.get(field, ())
+        for element in elements_of({field: [value]}, ed3_object_id)
     }
 
 
+def followed_on_device(
+    scenes: Sequence[Scene],
+    rules: Sequence[Rule],
+    created: Created,
+    sources: Mapping[int, tuple[str, str]],
+) -> tuple[dict[str, list[str]], bool]:
+    """Read what a push follows from its rules on the device.
+
+    Returns the lines that have a rule, by field, and whether what was found is
+    sound: one scene, that holds every rule, and two rules for each line. When
+    it is not, nothing is repaired: the push is to be removed and set again.
+    """
+    in_scene = {
+        rule for scene in scenes if scene.object_id in created.scene_ids for rule in scene.rule_ids
+    }
+    seen: dict[tuple[str, str], set[tuple[int, ...]]] = {}
+    known = 0
+    for rule in rules:
+        if rule.object_id in created.rule_ids and rule.inputs and rule.inputs[-1] in sources:
+            known += 1
+            seen.setdefault(sources[rule.inputs[-1]], set()).add(tuple(rule.inputs[:-1]))
+    choice: dict[str, list[str]] = {field: [] for field in ELEMENT_FIELDS}
+    for field, value in seen:
+        choice[field].append(value)
+    both = {operators for _, operators in _STATE_NAMES}
+    sound = (
+        len(created.scene_ids) == 1
+        and set(created.rule_ids) == in_scene
+        and known == len(created.rule_ids) == RULES_PER_ELEMENT * len(seen)
+        and all(states == both for states in seen.values())
+    )
+    return choice, sound
+
+
 def elements_of(options: Mapping[str, Any], ed3_object_id: int | None) -> tuple[Element, ...]:
-    """Return the relays and inputs chosen in the options of an entry."""
+    """Return the relays and inputs ticked, with the name and the source of each."""
     found: list[Element] = []
     if ed3_object_id is not None:
         found += [
@@ -233,25 +254,22 @@ def elements_of(options: Mapping[str, Any], ed3_object_id: int | None) -> tuple[
     return tuple(found)
 
 
-def push_uri(webhook_path: str, push_id: int, elements: Sequence[Element]) -> str:
-    """Return what the push calls: the webhook, its own identifier and its states.
+def push_uri(webhook_path: str, elements: Sequence[Element]) -> str:
+    """Return what the push calls: the webhook, with the state of each element by name.
 
-    The states are given in one list, without their names: the device refuses a
-    request longer than ``MAX_REQUEST``.
+    With its name, a state can be read without remembering what the push follows.
     """
-    states = ",".join(scenario.variable(element.source) for element in elements)
-    if not states:
-        return webhook_path
-    return f"{webhook_path}?{PUSH_KEY}={push_id}&{STATES_KEY}={states}"
+    states = "&".join(f"{element.key}={scenario.variable(element.source)}" for element in elements)
+    return f"{webhook_path}?{states}" if states else webhook_path
 
 
-def max_elements(webhook_path: str, push_id: int, elements: Sequence[Element]) -> int:
+def max_elements(webhook_path: str, elements: Sequence[Element]) -> int:
     """Return how many of the elements, taken in order, one push can follow."""
     return next(
         (
             count
             for count in range(min(len(elements), MAX_ELEMENTS), 0, -1)
-            if len(push_uri(webhook_path, push_id, elements[:count])) <= MAX_REQUEST
+            if len(push_uri(webhook_path, elements[:count])) <= MAX_REQUEST
         ),
         0,
     )
@@ -283,45 +301,6 @@ async def async_snapshot(client: EcoDevices3Client, created: Created) -> Snapsho
     }
 
 
-async def async_missing(client: EcoDevices3Client, snapshot: Snapshot) -> tuple[int, int]:
-    """Count the noted scenes and rules the device no longer holds."""
-    try:
-        scenes = {scene.object_id for scene in await client.async_get_scenes()}
-        rules = {rule.object_id for rule in await client.async_get_rules()}
-    except EcoDevices3Error as err:
-        raise PushSetupError(_reason(err)) from err
-    return (
-        sum(1 for line in snapshot.get("scenes", ()) if line[0] not in scenes),
-        sum(1 for line in snapshot.get("rules", ()) if line[0] not in rules),
-    )
-
-
-async def async_restore(client: EcoDevices3Client, snapshot: Snapshot) -> None:
-    """Create again the noted scenes and rules the device lost.
-
-    A rule created again gets a new identifier: the scenes created again name it.
-    """
-    try:
-        scenes = {scene.object_id for scene in await client.async_get_scenes()}
-        rules = {rule.object_id for rule in await client.async_get_rules()}
-        renamed: dict[int, int] = {}
-        for rule_id, name, inputs, outputs, _enabled in snapshot.get("rules", ()):
-            if rule_id not in rules:
-                renamed[rule_id] = await client.async_create_rule(name or "", inputs, outputs)
-                await asyncio.sleep(WRITE_PAUSE)
-        known = rules | set(renamed)
-        for scene_id, name, rule_ids, _enabled in snapshot.get("scenes", ()):
-            if scene_id not in scenes:
-                new_id = await client.async_create_scene(name or "")
-                await asyncio.sleep(WRITE_PAUSE)
-                await client.async_set_scene_rules(
-                    new_id, [renamed.get(rule, rule) for rule in rule_ids if rule in known]
-                )
-                await asyncio.sleep(WRITE_PAUSE)
-    except EcoDevices3Error as err:
-        raise PushSetupError(_reason(err)) from err
-
-
 class _Work:
     """Send one change at a time, and watch that nothing of the user moves."""
 
@@ -330,10 +309,8 @@ class _Work:
         client: EcoDevices3Client,
         previous: Created,
         snapshot: Snapshot,
-        scene: str = SCENE_NAME,
     ) -> None:
         self.client = client
-        self._scene = scene
         self.scene_ids = list(previous.scene_ids)
         self.rule_ids = list(previous.rule_ids)
         self.before = previous.before
@@ -352,16 +329,25 @@ class _Work:
         for line in self._snapshot.get("scenes", ()):
             scene = self.scenes.get(line[0])
             if scene is None or _scene_line(scene) != line:
+                _LOGGER.debug("Scene %s of the user changed or left the device", line[0])
                 raise PushSetupError(REASON_OTHERS_CHANGED)
         for line in self._snapshot.get("rules", ()):
             rule = self.rules.get(line[0])
             if rule is None or _rule_line(rule) != line:
+                _LOGGER.debug("Rule %s of the user changed or left the device", line[0])
                 raise PushSetupError(REASON_OTHERS_CHANGED)
 
     async def settle(self) -> None:
         """Leave the device a moment after a change, then look at it again."""
         await asyncio.sleep(WRITE_PAUSE)
         await self.check()
+        _LOGGER.debug(
+            "After the change: %s scenes and %s rules on the device, %s and %s of them set here",
+            len(self.scenes),
+            len(self.rules),
+            len(self.scene_ids),
+            len(self.rule_ids),
+        )
 
     async def write(self, change: Awaitable[None]) -> None:
         """Send one change, then let the device settle."""
@@ -381,6 +367,16 @@ class _Work:
         ids.remove(old_id)
         await self.settle()
 
+    def right(self, wanted: Mapping[str, tuple[Any, Any]]) -> dict[str, int]:
+        """Return the rules of the integration that are already what is wanted, by name."""
+        kept: dict[str, int] = {}
+        for rule_id in self.rule_ids:
+            rule = self.rules[rule_id]
+            name = rule.name or ""
+            if name not in kept and wanted.get(name) == (rule.inputs, rule.outputs):
+                kept[name] = rule_id
+        return kept
+
     def forget_what_is_gone(self) -> None:
         """Keep only what is still on the device and still looks like what was created."""
         self.rule_ids = [
@@ -394,8 +390,11 @@ class _Work:
             if scene_id in self.scenes and (self.scenes[scene_id].name or "").startswith(SCENE_NAME)
         ]
 
-    async def drop(self, rule_ids: Sequence[int]) -> None:
-        """Delete rules: out of their scene first, then the scenes left empty."""
+    async def drop(self, rule_ids: Sequence[int], *, scenes: bool = True) -> None:
+        """Delete rules: out of their scene first, then the scenes left empty.
+
+        ``scenes`` is false when the scene is about to be filled again.
+        """
         # A rule named by a scene that is not one of the integration is no longer
         # ours to delete: it is left where it is, and forgotten.
         elsewhere = {
@@ -417,7 +416,7 @@ class _Work:
                 )
         for rule_id in rule_ids:
             await self.delete(self.client.async_delete_rule(rule_id), self.rule_ids, rule_id)
-        for scene_id in list(self.scene_ids):
+        for scene_id in list(self.scene_ids) if scenes else ():
             if not self.scenes[scene_id].rule_ids:
                 await self.delete(
                     self.client.async_delete_scene(scene_id), self.scene_ids, scene_id
@@ -437,26 +436,12 @@ class _Work:
         self.before = None
 
     async def place(self, rule_ids: Sequence[int]) -> None:
-        """Put rules in a scene of the integration that has room, or in a new one."""
-        placed = {rule for scene_id in self.scene_ids for rule in self.scenes[scene_id].rule_ids}
-        missing = [rule_id for rule_id in rule_ids if rule_id not in placed]
-        if not missing:
-            return
-        scene_id = next(
-            (
-                scene_id
-                for scene_id in self.scene_ids
-                if len(self.scenes[scene_id].rule_ids) + len(missing) <= scenario.RULES_PER_SCENE
-            ),
-            None,
-        )
-        if scene_id is None:
-            scene_id = await self.create(
-                self.client.async_create_scene(self._scene), self.scene_ids
-            )
-        await self.write(
-            self.client.async_set_scene_rules(scene_id, [*self.scenes[scene_id].rule_ids, *missing])
-        )
+        """Put rules in the scene of the push, which exists before any rule does."""
+        scene_id = self.scene_ids[0]
+        held = self.scenes[scene_id].rule_ids
+        missing = [rule_id for rule_id in rule_ids if rule_id not in held]
+        if missing:
+            await self.write(self.client.async_set_scene_rules(scene_id, [*held, *missing]))
 
 
 async def _async_run(work: _Work, steps: Callable[[], Awaitable[None]]) -> Created:
@@ -481,6 +466,24 @@ async def async_remove(client: EcoDevices3Client, created: Created, snapshot: Sn
         await work.put_back()
 
     return await _async_run(work, steps)
+
+
+async def _async_undo(
+    client: EcoDevices3Client, previous: Created, err: PushSetupError, snapshot: Snapshot
+) -> Created:
+    """Clean up after a first setup that stopped; return what is left on the device.
+
+    A first setup that stops half-way leaves nothing behind: its scene and rules
+    are deleted, and the push is put back as it was. An earlier setup is left to
+    the user to finish or to remove, and nothing more is written to a device that
+    does not answer, or whose own scenes moved.
+    """
+    if previous or err.reason in (REASON_CANNOT_CONNECT, REASON_OTHERS_CHANGED):
+        return err.left
+    try:
+        return await async_remove(client, err.left, snapshot)
+    except PushSetupError as again:
+        return again.left
 
 
 async def _async_set_push(  # noqa: PLR0913 - one value per setting of the push
@@ -533,9 +536,9 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
     Rules that are already right are kept. At the first failure everything
     stops as it is, and the error says what the integration holds on the device.
     """
-    work = _Work(client, previous, snapshot, scene)
+    work = _Work(client, previous, snapshot)
     target = scenario.push_send(push_id)
-    uri = push_uri(webhook_path, push_id, elements)
+    uri = push_uri(webhook_path, elements)
     # Both are known before anything is written.
     if len(elements) > MAX_ELEMENTS:
         raise PushSetupError(REASON_TOO_MANY, previous)
@@ -555,13 +558,15 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
         push = next((push for push in pushes if push.object_id == push_id), None)
         if push is None:
             raise PushSetupError(REASON_PUSH_GONE)
-        kept: dict[str, int] = {}
-        for rule_id in work.rule_ids:
-            rule = work.rules[rule_id]
-            name = rule.name or ""
-            if name not in kept and wanted.get(name) == (rule.inputs, rule.outputs):
-                kept[name] = rule_id
-        await work.drop([rule_id for rule_id in work.rule_ids if rule_id not in kept.values()])
+        kept = work.right(wanted)
+        await work.drop(
+            [rule_id for rule_id in work.rule_ids if rule_id not in kept.values()], scenes=False
+        )
+
+        # The scene comes first: when the device refuses it, no rule was created
+        # and the push was not touched.
+        if not work.scene_ids:
+            await work.create(client.async_create_scene(scene), work.scene_ids)
 
         await _async_set_push(work, push, previous, address=address, port=port, uri=uri)
 
@@ -576,4 +581,9 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
                 pair.append(kept[name])
             await work.place(pair)
 
-    return await _async_run(work, steps)
+    try:
+        return await _async_run(work, steps)
+    except PushSetupError as err:
+        raise PushSetupError(
+            err.reason, await _async_undo(client, previous, err, snapshot)
+        ) from err.__cause__

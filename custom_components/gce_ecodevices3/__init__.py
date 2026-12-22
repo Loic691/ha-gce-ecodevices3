@@ -27,7 +27,12 @@ from .scan import async_update_address
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.UPDATE,
+]
 
 # What a push of the device can send, but DELETE: Home Assistant refuses it on a webhook.
 WEBHOOK_METHODS = (hdrs.METH_GET, hdrs.METH_POST, hdrs.METH_PUT)

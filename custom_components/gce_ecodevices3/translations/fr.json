@@ -82,6 +82,17 @@
   },
   "entity": {
     "binary_sensor": {
+      "memory_corrupted": {
+        "name": "Mémoire corrompue",
+        "state_attributes": {
+          "tables": {
+            "name": "Tables"
+          },
+          "to_upgrade": {
+            "name": "Tables à mettre à jour"
+          }
+        }
+      },
       "pulse_input": {
         "name": "Entrée {name}"
       }
@@ -280,6 +291,11 @@
       "relay": {
         "name": "{name}"
       }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
     }
   },
   "exceptions": {
@@ -301,23 +317,22 @@
   },
   "options": {
     "abort": {
-      "cannot_connect": "Impossible de joindre l'appareil. Si cela s'est produit pendant une mise en place, tout s'est arrêté là : vérifiez les scènes de l'EcoDevices 3 dans son interface web avant de rouvrir Configurer.",
+      "busy": "Une mise en place écrit déjà sur l'EcoDevices 3. Attendez qu'elle soit terminée, puis rouvrez Configurer.",
+      "cannot_connect": "Impossible de joindre l'appareil. Si cela s'est produit pendant une mise en place, tout s'est arrêté là. Rouvrez Configurer : il affiche ce qui est réellement en place sur l'EcoDevices 3.",
       "invalid_auth": "L'appareil a refusé la clé API.",
       "invalid_response": "L'appareil a répondu, mais pas comme un EcoDevices 3.",
-      "no_free_push": "Tous les push de l'EcoDevices 3 sont déjà configurés ici. Pour suivre plus de relais ou d'entrées, créez un push de plus dans son interface web, menu Objets > Notification, puis rouvrez Configurer. Pour changer ce que suit un push, utilisez « Changer ce que suit un push ».",
       "no_local_address": "Home Assistant ne connaît pas sa propre adresse sur le réseau local. Renseignez l'URL du réseau local dans Paramètres > Système > Réseau, puis recommencez.",
       "no_push": "L'EcoDevices 3 n'a aucun push. Créez-en un vide dans son interface web, menu Objets > Notification, puis recommencez : un push ne peut pas être créé d'ici.",
-      "nothing_missing": "Rien ne manque : l'EcoDevices 3 contient toutes les scènes et règles relevées avant la dernière mise en place.",
       "nothing_to_follow": "L'EcoDevices 3 n'a donné aucun relais ni aucune entrée à suivre.",
-      "others_changed": "Arrêt immédiat : une scène ou une règle de l'EcoDevices 3 qui n'est pas celle de l'intégration a changé ou disparu pendant la mise en place. Plus rien n'a été écrit. Vérifiez les scènes dans l'interface web de l'EcoDevices 3 ; Configurer > « Recréer ce que l'EcoDevices 3 a perdu » peut remettre les scènes et règles relevées avant la mise en place.",
+      "others_changed": "Arrêt immédiat : une scène ou une règle de l'EcoDevices 3 qui n'est pas celle de l'intégration a changé ou disparu pendant la mise en place. Plus rien n'a été écrit. Vérifiez les scènes dans l'interface web de l'EcoDevices 3.",
       "push_gone": "Le push n'existe plus sur l'EcoDevices 3. Rien n'a été modifié.",
-      "refused": "L'EcoDevices 3 a refusé une modification, ou n'a pas conservé la requête du push. Tout s'est arrêté là ; rouvrez Configurer pour terminer ou pour retirer ce qui a été mis en place.",
+      "refused": "L'EcoDevices 3 a refusé une modification. Tout s'est arrêté là. Rouvrez Configurer : il affiche ce qui est réellement en place sur l'EcoDevices 3.",
       "too_long": "Trop de lignes sont cochées : la requête du push dépasserait les 255 caractères que l'EcoDevices 3 accepte. Rien n'a été écrit. Rouvrez Configurer et cochez moins de lignes, ou utilisez un push de plus.",
       "too_many": "Trop de lignes sont cochées : un push suit 6 relais ou entrées au plus. Rien n'a été écrit. Rouvrez Configurer et cochez moins de lignes, ou utilisez un push de plus."
     },
     "error": {
       "nothing_selected": "Cochez au moins un relais ou une entrée.",
-      "too_many": "{ticked} lignes sont cochées, mais ce push ne peut en suivre que {fits}. Décochez-en ; pour suivre les autres, ajoutez ensuite un push de plus. Rien n'a été écrit."
+      "too_many": "{fits} capteurs maximum par push (contrainte GCE). {ticked} sont cochés : décochez-en. Rien n'a été écrit."
     },
     "step": {
       "confirm": {
@@ -337,27 +352,17 @@
           "relays": "Les relais 1 et 2 de l'EcoDevices 3 lui-même.",
           "x8r_relays": "Les relais des extensions, précédés du nom de leur extension."
         },
-        "description": "Cochez ce que ce push doit signaler tout de suite à Home Assistant : {max} lignes au plus.\n\nUn push a une seule scène sur l'EcoDevices 3, une scène contient 12 règles, et chaque ligne en utilise deux (une pour marche, une pour arrêt). Pour en suivre plus, ajoutez ensuite un push de plus. Ce qu'un autre push suit déjà n'est pas proposé.",
-        "title": "Éléments à suivre"
-      },
-      "init": {
-        "description": "Ajouter, changer ou retirer un appel que l'EcoDevices 3 fait à Home Assistant quand un relais ou une entrée change. Un push suit 6 relais ou entrées au plus.",
-        "menu_options": {
-          "setup": "Ajouter un push",
-          "push": "Changer ce que suit un push",
-          "remove": "Retirer un push",
-          "restore": "Recréer ce que l'EcoDevices 3 a perdu"
-        },
-        "title": "Push de l'EcoDevices 3"
+        "description": "Push « {push} » : cochez ce qu'il doit signaler tout de suite à Home Assistant. Chaque ligne utilise deux règles de l'EcoDevices 3.\n\n**{max} capteurs maximum par push**, en raison d'une contrainte GCE : un scénario de l'EcoDevices 3 n'accepte que 12 règles. Pour en suivre plus, utilisez un push de plus. Ce qu'un autre push suit déjà n'est pas proposé.\n\nLes lignes cochées sont celles lues sur l'EcoDevices 3. Décochez tout pour retirer ce push.",
+        "title": "Modifier un push"
       },
       "push": {
         "data": {
           "push_id": "Push"
         },
         "data_description": {
-          "push_id": "Les push de l'EcoDevices 3. Pour un ajout, prenez-en un que rien d'autre n'utilise."
+          "push_id": "Les push de l'EcoDevices 3. Pour un nouveau, prenez-en un que rien d'autre n'utilise."
         },
-        "description": "L'EcoDevices 3 peut appeler Home Assistant dès qu'un relais ou une entrée change, sans attendre la lecture suivante. Choisissez le push qu'il utilisera pour cela. Son adresse, son port et sa requête seront remplacés.\n\nUn push suit 6 relais ou entrées au plus : utilisez un push par groupe de six.\n\nUn push se crée dans l'interface web de l'EcoDevices 3, menu Objets > Notification. Créez-en d'abord un vide si celui que vous voulez n'est pas dans la liste.",
+        "description": "Un push permet à l'EcoDevices 3 d'appeler Home Assistant dès qu'un relais ou une entrée change : les entités sont mises à jour instantanément, sans attendre la lecture périodique (toutes les 5 secondes).\n\nChoisissez un push pour l'ajouter, le modifier ou le retirer. Le chiffre après chaque push est lu à l'instant sur l'EcoDevices 3 : capteurs suivis sur {max} (contrainte GCE). Un « ? » signale une scène et des règles qui ne sont pas ce qu'elles devraient être. L'adresse, le port et la requête du push choisi sont remplacés.\n\nUn push se crée dans l'interface web de l'EcoDevices 3, menu Objets > Notification. Créez-en d'abord un vide si celui que vous voulez n'est pas dans la liste.",
         "title": "Push de l'EcoDevices 3"
       },
       "push_in_use": {
@@ -365,18 +370,12 @@
         "title": "Ce push est déjà utilisé"
       },
       "remove": {
-        "data": {
-          "push_id": "Push"
-        },
-        "data_description": {
-          "push_id": "Les push configurés depuis Home Assistant."
-        },
-        "description": "Choisissez le push à retirer. Sa scène et ses règles créées sur l'EcoDevices 3 seront supprimées, une par une. Rien d'autre n'est touché.\n\nLe push lui-même reste sur l'EcoDevices 3 et retrouve l'adresse et la requête qu'il avait avant, quand elles sont connues.",
+        "description": "Rien n'est coché : la scène et les règles du push « {push} » seront supprimées de l'EcoDevices 3, une par une. Rien d'autre n'est touché.\n\nLe push lui-même reste sur l'EcoDevices 3 tel qu'il est ; il n'est simplement plus envoyé.",
         "title": "Retirer"
       },
-      "restore": {
-        "description": "{scenes} scène(s) et {rules} règle(s) relevées avant la dernière mise en place ne sont plus sur l'EcoDevices 3. Elles seront recréées, une par une, avec les mêmes noms et le même contenu. Une règle recréée reçoit un nouvel identifiant.\n\nLes réglages non relevés (icône, mode séquentiel, règle désactivée) ne sont pas remis : vérifiez-les ensuite.",
-        "title": "Recréer ce qui a été perdu"
+      "repair": {
+        "description": "La scène et les règles du push « {push} » sur l'EcoDevices 3 ne sont pas ce qu'elles devraient être (mise en place arrêtée en route, ou modification faite dans l'interface web).\n\nRien n'est réparé : validez pour retirer ce qui est en place pour ce push, puis rouvrez Configurer pour le recréer.",
+        "title": "Retirer ce push, puis le recréer"
       }
     }
   }

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import logging
-from typing import override
+import random
+from typing import Any, override
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -37,7 +39,7 @@ from .models import (
     Weather,
     X8RExtension,
 )
-from .push_setup import followed_keys, pulse_key, pushed_states, relay_key, x8r_key
+from .push_setup import pulse_key, pushed_states, relay_key, x8r_key
 from .scan import async_update_address
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,6 +56,11 @@ PUSH_COOLDOWN = 1.0
 LOGGERS_INTERVAL = timedelta(seconds=30)
 # Totals of the day cost two requests per counter: they are read every few minutes.
 DAILY_INTERVAL = timedelta(minutes=5)
+# The device only works out which table is corrupted when it starts: its memory is
+# read once an hour, at a moment that varies so that it does not always fall together
+# with the other readings.
+MEMORY_INTERVAL = timedelta(hours=1)
+MEMORY_SPREAD = timedelta(minutes=10)
 # An extension is only forgotten once the device has left it out this many times
 # in a row: one odd answer must not delete a device and its entities.
 X8R_GONE_AFTER = 12
@@ -84,6 +91,8 @@ class EcoDevices3Data:
     """Totals of the day of the counters in use, keyed by counter identifier."""
     daily_failures: int
     """Number of totals of the day the device failed to give since the entry was loaded."""
+    memory: tuple[dict[str, Any], ...] | None = None
+    """How full each table of the device is and whether it is marked corrupted, if it says."""
 
 
 class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
@@ -135,11 +144,16 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self._tariffs: dict[int, Tariff] = {}
         self._weather: Weather | None = None
         self._has_weather = True
+        self._memory: tuple[dict[str, Any], ...] | None = None
+        self._has_memory = True
+        self._next_memory = 0.0
         self._daily: dict[int, DailyTotals] = {}
         self._daily_failures = 0
         self._next_daily = 0.0
         self._next_slow = 0.0
         self._has_x8r = True
+        self.setup_lock = asyncio.Lock()
+        """Held while Configure writes to the device: one setup at a time."""
         self.x8r_known: set[int] = set()
         """Positions of the extensions that have a device in Home Assistant."""
         self._x8r_missing: dict[int, int] = {}
@@ -154,7 +168,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         the device does not last.
         """
         data = self.data
-        states = pushed_states(query, followed_keys(self.config_entry.options, data.ed3.object_id))
+        states = pushed_states(query)
         if not states:
             return
         ed3 = replace(
@@ -216,6 +230,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
                 # Last, once the device has answered: it is known to be reachable.
                 await self._async_read_daily()
                 self._next_daily = now + DAILY_INTERVAL.total_seconds()
+            await self._async_read_memory(now)
         except EcoDevices3AuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -237,6 +252,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             weather=self._weather,
             daily=self._daily,
             daily_failures=self._daily_failures,
+            memory=self._memory,
         )
 
     @callback
@@ -296,6 +312,23 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             # The route is not documented: another firmware may not have it.
             self._weather = None
         self._has_weather = self._weather is not None
+
+    async def _async_read_memory(self, now: float) -> None:
+        """Read now and then how full the tables of the device are.
+
+        A device without the route is not asked again.
+        """
+        if not self._has_memory or now < self._next_memory:
+            return
+        try:
+            self._memory = tuple(await self.client.async_get_memory()) or None
+        except EcoDevices3ResponseError:
+            # The route is not documented: another firmware may not have it.
+            self._memory = None
+        self._has_memory = self._memory is not None
+        self._next_memory = (
+            now + MEMORY_INTERVAL.total_seconds() + random.uniform(0, MEMORY_SPREAD.total_seconds())  # noqa: S311 - not a secret
+        )
 
     async def _async_read_daily(self) -> None:
         """Read the totals of the day; a counter that fails keeps its last totals."""

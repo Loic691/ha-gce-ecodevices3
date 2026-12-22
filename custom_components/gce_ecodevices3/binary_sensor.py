@@ -1,10 +1,11 @@
-"""State of the pulse inputs of the GCE EcoDevices 3."""
+"""State of the pulse inputs and of the memory of the GCE EcoDevices 3."""
 
 from __future__ import annotations
 
-from typing import override
+from typing import Any, override
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -21,9 +22,46 @@ async def async_setup_entry(
     entry: EcoDevices3ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Create one binary sensor per pulse input of the device."""
+    """Create one binary sensor per pulse input, and one for the memory of the device."""
     coordinator = entry.runtime_data
-    async_add_entities(PulseInput(coordinator, pulse) for pulse in coordinator.data.ed3.pulses)
+    entities: list[BinarySensorEntity] = [
+        PulseInput(coordinator, pulse) for pulse in coordinator.data.ed3.pulses
+    ]
+    if coordinator.data.memory is not None:
+        entities.append(MemoryCorrupted(coordinator))
+    async_add_entities(entities)
+
+
+class MemoryCorrupted(EcoDevices3Entity, BinarySensorEntity):
+    """Whether the device marks one of its tables (scenes, rules, pushes...) as corrupted.
+
+    The device works the mark out when it starts: a table damaged since then is
+    only told after its next restart.
+    """
+
+    _attr_translation_key = "memory_corrupted"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: EcoDevices3Coordinator) -> None:
+        """Initialize the binary sensor of the memory."""
+        super().__init__(coordinator, "memory_corrupted")
+
+    def _marked(self, mark: str) -> list[str]:
+        """Return the tables the device gives a mark to."""
+        return [table["table"] for table in self.coordinator.data.memory or () if table[mark]]
+
+    @property
+    @override
+    def is_on(self) -> bool:
+        """Return whether a table is marked corrupted."""
+        return bool(self._marked("corrupted"))
+
+    @property
+    @override
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Name the tables marked corrupted, and those that wait for an upgrade."""
+        return {"tables": self._marked("corrupted"), "to_upgrade": self._marked("to_upgrade")}
 
 
 class PulseInput(EcoDevices3Entity, BinarySensorEntity):

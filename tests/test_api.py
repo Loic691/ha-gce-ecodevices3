@@ -688,3 +688,22 @@ async def test_created_object_without_identifier(
         await client.async_create_scene("x")
     with pytest.raises(ValueError, match="At most 12"):
         await client.async_set_scene_rules(1, list(range(13)))
+
+
+async def test_requests_are_traced_without_secrets(
+    client: EcoDevices3Client, fake_ed3: FakeEd3, caplog: pytest.LogCaptureFixture
+) -> None:
+    """In debug every reading and change is written, never the key nor the webhook."""
+    caplog.set_level("DEBUG", logger="custom_components.gce_ecodevices3.api")
+    fake_ed3.add("/api/object/push/1179649", http_response({"_id": 1179649}))
+    fake_ed3.add("/api/rule-engine/scene", http_response([]))
+
+    await client.async_set_push(1179649, address="192.0.2.20", port=8123, uri="/api/webhook/x")
+    await client.async_get_scenes()
+
+    assert "PUT /api/object/push/1179649" in caplog.text
+    assert "'addressIP': '192.0.2.20'" in caplog.text
+    assert "'Uri': '***'" in caplog.text
+    assert "GET /api/rule-engine/scene {} None: HTTP 200" in caplog.text
+    assert "/api/webhook/x" not in caplog.text
+    assert API_KEY not in caplog.text

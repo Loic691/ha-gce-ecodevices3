@@ -48,6 +48,8 @@ async def async_get_config_entry_diagnostics(
             "weather": asdict(data.weather) if data.weather else None,
             "daily": {str(ident): asdict(totals) for ident, totals in data.daily.items()},
             "daily_failures": data.daily_failures,
+            # How full the tables of the device are, and the ones it marks corrupted.
+            "memory": None if data.memory is None else list(data.memory),
         },
         TO_REDACT,
     )

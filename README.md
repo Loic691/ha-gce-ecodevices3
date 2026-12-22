@@ -90,31 +90,38 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 
 1. **Once, by hand, before anything else:** in the web interface of the EcoDevices 3, menu **Objects → Notification** (*Objets → Notification* in French), create a **Push** object and leave it empty: no address, no request. This first step cannot be done for you: the device lets an API key change a push, but not create one. Without it, **Configure** stops and says that no push was found.
 2. In Home Assistant, open **Settings → Devices & services → GCE EcoDevices 3 → Configure**.
-3. Choose the push. A push that already calls another address is only taken after a warning: whatever it did before stops working.
+3. Choose the push. Each push is listed with what is read on the device at that moment: sensors followed out of six. A push that already calls another address is only taken after a warning: whatever it did before stops working.
 4. Tick the relays of the EcoDevices 3, the relays of the X-8R extensions and the inputs to follow: **six lines at most for one push**. Inputs wired to a meter are listed apart and are not recommended: they would send a push for every pulse.
 5. Confirm. The last screen says what will be written.
 
+There is no menu. The same two screens add a push, modify it (change the lines ticked) and remove it (untick every line).
+
 **One push, one scene, six triggers at most.** A relay or an input followed needs two rules, one for on and one for off, because the scenario engine cannot act on "changed" (see the limits below). A scene of the EcoDevices 3 holds 12 rules. The integration keeps to one scene per push, so that what it writes stays easy to read in the web interface of the device: one push therefore follows 6 relays or inputs.
 
-To follow more, create one more push in the web interface of the EcoDevices 3 (**Objects → Notification**), then open **Configure → Add a push** and tick the next six lines. Each push gets its own scene, named after it. All the pushes call the same webhook; a line followed by one push is not offered to another. Following 14 lines takes 3 pushes and 3 scenes.
+To follow more, create one more push in the web interface of the EcoDevices 3 (**Objects → Notification**), then open **Configure** again, choose it and tick the next six lines. Each push gets its own scene, named after it. All the pushes call the same webhook; a line followed by one push is not offered to another. Following 14 lines takes 3 pushes and 3 scenes.
 
 | Written on the EcoDevices 3 | What |
 |---|---|
 | The chosen push | Address and port of Home Assistant on the local network, and the request: the webhook, with the state of everything followed |
-| One scene named `Home Assistant - <name of the push>` | The rules of that push: 12 at most, so six relays or inputs |
+| One scene named `HA <name of the push>` (24 characters at most: the device refuses a long scene name) | The rules of that push: 12 at most, so six relays or inputs |
 | Rules named `HA …` | Two for each relay or input, one for on and one for off (see the limits below) |
 
-The same **Configure** button then offers to **add a push**, to **change what a push follows**, or to **remove a push** with its scene and rules. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, the push is put back as it was.
+**Nothing is remembered in Home Assistant.** Each time **Configure** opens, it reads the pushes, the scenes and the rules on the EcoDevices 3, so a change made in the web interface of the device is seen as it is. A rule belongs to a push when its name starts with `HA ` and all it does is send that push; a scene belongs to it when it only holds such rules. Nothing else is ever changed or deleted: scenes and rules you made yourself are never touched.
 
-**The request of a push holds 255 characters** (firmware 1.4.0): the device refuses one character more. The integration therefore sends the states as one list, without their names (`?push=<identifier>&s=ON,OFF,ON…`, in the order of the lines ticked): the six lines of a push fit, unless the address of the webhook is unusually long. When too many lines are ticked, it says how many fit before anything is written.
+When what is found for a push is not what it should be (a setup that stopped half-way, a rule deleted by hand), the push is shown with a `?` and nothing is repaired: **Configure** offers to remove what is there, then you set the push again. A first setup that the device refuses half-way is undone at once: its scene and rules are removed and the push gets back the address and the request it had.
+
+Removing a push deletes its scene and its rules. The push object itself stays on the EcoDevices 3 as it is; it is simply no longer sent.
+
+**The request of a push holds 255 characters** (firmware 1.4.0): the device refuses one character more. Each state is sent with a short name (`?r1=ON&p2=OFF…`); the six lines of a push fit, unless the address of the webhook is unusually long. When too many lines are ticked, it says how many fit before anything is written.
 
 **The device is written to with care.** Its scenario engine does not take a burst of changes well, so the integration:
 
 - sends one change at a time, then waits and reads the device again: allow a few seconds for each line ticked;
 - only sends what is needed: adding an input creates its two rules and deletes nothing;
 - takes a rule out of its scene before deleting it, so that a scene never names a rule that is gone;
-- notes your own scenes and rules before the first change and compares them after each one. At the first difference it **stops at once** and says so; nothing more is written. When a step is refused or the device stops answering, it stops as well and keeps what it had created in memory: open **Configure** again to finish or to remove it;
-- keeps that note in Home Assistant. If the device ever loses scenes or rules, **Configure → Create again what the EcoDevices 3 lost** creates them again with the same names and content (icon, sequential mode and a rule turned off are not noted).
+- creates the scene first: when the device refuses it, no rule was created and the push was not touched;
+- notes your own scenes and rules before the first change and compares them after each one. At the first difference it **stops at once** and says so; nothing more is written;
+- lets only one setup write at a time: a second **Configure** opened meanwhile is refused.
 
 **Do not change scenes, rules or notifications in the web interface of the EcoDevices 3 while Configure is writing.** The integration never sends two changes at the same time, but it cannot stop someone else from writing at the same moment. It would see the difference and stop; it could not prevent it. Wait until Configure has finished.
 
@@ -146,6 +153,10 @@ Extensions are detected automatically: nothing has to be entered. An X-8R added 
 ### 🩺 Diagnostics
 
 Error status of the device and of the teleinformation input, teleinformation mode (**Standard** or **Historic**), and number of corrupted teleinformation frames.
+
+**Firmware** is an update entity: it shows the firmware installed and tells when GCE publishes a newer one. The EcoDevices 3 has no such information itself and its API gives none: its own web interface reads, from the browser, the list of files of `download.gce-electronics.com` and looks for the highest `ED3_Vx.xx.xx.zip`. The integration does exactly what the web interface of the EcoDevices 3 does, twice a day. This way of telling an update is fragile: it rests on the names of the files of a download site, not on an API, so it stops working the day GCE renames a file or moves the list. **It is the only request of the integration that goes to the Internet**; nothing about the device or the installation is sent with it, and without Internet the entity simply shows the version installed. Nothing is installed from Home Assistant: see [Firmware update and recovery mode](#firmware-update-and-recovery-mode).
+
+**Memory corrupted** is a problem sensor: it is on when the EcoDevices 3 marks one of its tables (scenes, rules, notifications, variables…) as corrupted, and names those tables in its attributes, with the tables that wait for the upgrade the web interface of the device offers after a firmware update. The device works that mark out when it starts, so a table damaged since then is only told after its next restart; the integration reads it when it loads, then about once an hour. The downloaded diagnostics list how full each table is.
 
 ### 🌍 Languages
 
@@ -286,7 +297,7 @@ Entity names depend on the names set on your device.
 | Counters are read when the entry is loaded | A counter created on the device does not appear by itself | Reload the entry |
 | The history route of firmware 1.4.0 sometimes sends a second, unsolicited answer | A total of the day may miss one reading: the last value is kept and the failure is counted | Nothing to do: the request is retried, then read again five minutes later. The diagnostic sensor **Daily totals read failures** (disabled by default) shows how often it happens |
 | Names are read when the entry is loaded | A relay, input or counter renamed on the device keeps its old name | Reload the entry |
-| No firmware update entity | GCE publishes no machine-readable list of versions | Check the GCE forum |
+| The EcoDevices 3 does not know that a newer firmware exists | Its web interface reads, from the browser, the list of files of the GCE download site; the **Firmware** entity does the same, so it needs Internet access from Home Assistant | Without Internet the entity only shows the version installed |
 | Counters set to m³ on the device are not read yet | A gas or water counter in m³ gets no sensor | Set the counter to litres on the EcoDevices 3, or open an issue |
 | The API is not versioned and does not give units as a structured field | A firmware update may change a unit without notice, as happened between 1.3 and 1.4 | Check the values after a firmware update, and open an issue if one looks wrong |
 | Three-phase installations and historic teleinformation are untested | Values may be missing | Open an issue with a diagnostic |
@@ -327,9 +338,11 @@ logger:
     custom_components.gce_ecodevices3: debug
 ```
 
+In debug, every request to the device is written: the method, the route, what is sent and the HTTP status of the answer, for readings as well as for the changes made by **Configure**, and each call received on the webhook. This is what to attach to an issue. The API key, the address of the device and the request of a push (it holds the address of the webhook) are never written, nor what the device answers. The log fills quickly: the device is read every 5 seconds.
+
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. The test suite runs without a device:
+Questions, ideas and feedback go to the [Discussions](https://github.com/Loic691/ha-gce-ecodevices3/discussions); bugs go to the [issues](https://github.com/Loic691/ha-gce-ecodevices3/issues), with the diagnostics and a debug log. Pull requests are welcome. The test suite runs without a device:
 
 ```bash
 python -m pytest --cov
