@@ -32,6 +32,7 @@ from .models import (
     Tariff,
     TicConfig,
     TicData,
+    Weather,
     X8RExtension,
 )
 from .scan import async_update_address
@@ -70,6 +71,8 @@ class EcoDevices3Data:
     """State of the counters, keyed by counter identifier."""
     tariffs: dict[int, Tariff]
     """Tariffs entered on the device, keyed by tariff identifier."""
+    weather: Weather | None
+    """Weather of the dashboard, ``None`` when the device has none."""
     daily: dict[int, DailyTotals]
     """Totals of the day of the counters in use, keyed by counter identifier."""
     daily_failures: int
@@ -120,6 +123,8 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self._tic_config: TicConfig | None = None
         self._logger_states: dict[int, LoggerState] = {}
         self._tariffs: dict[int, Tariff] = {}
+        self._weather: Weather | None = None
+        self._has_weather = True
         self._daily: dict[int, DailyTotals] = {}
         self._daily_failures = 0
         self._next_daily = 0.0
@@ -147,6 +152,8 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
                     self._logger_states = await self.client.async_get_logger_states()
                     # Tariffs only price counters: a device without one is not asked.
                     self._tariffs = await self.client.async_get_tariffs()
+                if self._has_weather:
+                    await self._async_read_weather()
                 self._next_slow = now + LOGGERS_INTERVAL.total_seconds()
             ed3 = await self.client.async_get_ed3()
             tic = await self.client.async_get_tic() if self._tic_config else None
@@ -177,6 +184,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             x8r=x8r,
             logger_states=self._logger_states,
             tariffs=self._tariffs,
+            weather=self._weather,
             daily=self._daily,
             daily_failures=self._daily_failures,
         )
@@ -229,6 +237,15 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             and (state := self._logger_states.get(logger.logger_id)) is not None
             and state.index
         )
+
+    async def _async_read_weather(self) -> None:
+        """Read the weather; a device without it, or with it turned off, is not asked again."""
+        try:
+            self._weather = await self.client.async_get_weather()
+        except EcoDevices3ResponseError:
+            # The route is not documented: another firmware may not have it.
+            self._weather = None
+        self._has_weather = self._weather is not None
 
     async def _async_read_daily(self) -> None:
         """Read the totals of the day; a counter that fails keeps its last totals."""

@@ -38,6 +38,7 @@ from .ha_common import (
     TARIFFS_PATH,
     TIC_CONFIG_PATH,
     TIC_PATH,
+    WEATHER_PATH,
     X8R_PATH,
     daily_path,
     ed3_payload,
@@ -115,7 +116,7 @@ async def test_single_device(hass: HomeAssistant) -> None:
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters, 1 water flow
-    assert len(entities) == 7 + 8 * 4 + 51 + 21 * 2 + 9 * 2 + 11 + 1 + 2
+    assert len(entities) == 7 + 8 * 4 + 51 + 21 * 2 + 9 * 2 + 11 + 1 + 2 + 5
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -338,7 +339,7 @@ async def test_device_without_tic(hass: HomeAssistant) -> None:
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 4 + 8 * 4 + 21 * 2 + 9 * 2 + 11 + 1 + SWITCHES
+        == 4 + 8 * 4 + 21 * 2 + 9 * 2 + 11 + 1 + 5 + SWITCHES
     )
 
 
@@ -592,7 +593,7 @@ async def test_device_without_counters(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 7 + 8 * 4 + 51 + SWITCHES
+        == 7 + 8 * 4 + 51 + 5 + SWITCHES
     )
 
 
@@ -767,3 +768,56 @@ async def test_water_flow(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -
     flow = hass.states.get(entity_id(hass, "pulse_1_flow"))
     assert flow is not None
     assert flow.state == STATE_UNKNOWN
+
+
+async def test_weather_is_disabled_by_default(hass: HomeAssistant) -> None:
+    """The weather of the dashboard is there for who wants it."""
+    await setup(hass)
+    for key in ("temperature", "humidity", "pressure", "wind_speed", "clouds"):
+        assert disabled(hass, f"weather_{key}")
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_weather(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The weather of the dashboard is reported with its units and follows the device."""
+    await setup(hass)
+    expected = {
+        "temperature": (4.0, "°C"),
+        "humidity": (95, "%"),
+        "pressure": (1004, "hPa"),
+        "wind_speed": (3.1, "km/h"),
+        "clouds": (100, "%"),
+    }
+    for key, (value, unit) in expected.items():
+        state = hass.states.get(entity_id(hass, f"weather_{key}"))
+        assert state is not None, key
+        assert float(state.state) == pytest.approx(value)
+        assert state.attributes["unit_of_measurement"] == unit
+    warmer = payload_of(WEATHER_PATH)
+    warmer["temperature"] = 6.5
+    with patch_system_info(routes={WEATHER_PATH: warmer}):
+        freezer.tick(LOGGERS_INTERVAL + timedelta(seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    state = hass.states.get(entity_id(hass, "weather_temperature"))
+    assert state is not None
+    assert float(state.state) == pytest.approx(6.5)
+
+
+@pytest.mark.parametrize(
+    "answer", [EcoDevices3ResponseError("Unexpected HTTP status 404"), {"bEnable": False}]
+)
+async def test_device_without_weather(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, answer: Any
+) -> None:
+    """A device without weather, or with it turned off, works and is not asked again."""
+    await setup(hass, routes={WEATHER_PATH: answer})
+    registry = er.async_get(hass)
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_weather_temperature") is None
+    with patch_system_info(routes={WEATHER_PATH: AssertionError("not asked")}):
+        freezer.tick(LOGGERS_INTERVAL + timedelta(seconds=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    state = hass.states.get(entity_id(hass, "error_status"))
+    assert state is not None
+    assert state.state != STATE_UNAVAILABLE

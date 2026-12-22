@@ -73,6 +73,9 @@
       },
       "tic_version": {
         "default": "mdi:information-outline"
+      },
+      "weather_clouds": {
+        "default": "mdi:cloud-percent"
       }
     },
     "switch": {

@@ -214,6 +214,26 @@ class Tariff:
 
 
 @dataclass(frozen=True, slots=True)
+class Weather:
+    """Current weather shown on the dashboard of the device.
+
+    The device gets it from an online service for the place entered in its
+    settings: it is not measured by the device.
+    """
+
+    temperature: float | None
+    """In degrees Celsius."""
+    humidity: float | None
+    """In percent."""
+    pressure: float | None
+    """In hectopascals."""
+    wind_speed: float | None
+    """In kilometres per hour."""
+    clouds: float | None
+    """Cloud cover, in percent."""
+
+
+@dataclass(frozen=True, slots=True)
 class PeriodLog:
     """Logged values of one counter over a period."""
 

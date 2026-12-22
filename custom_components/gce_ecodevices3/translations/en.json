@@ -254,6 +254,21 @@
       },
       "tore_power_factor": {
         "name": "{name} power factor"
+      },
+      "weather_clouds": {
+        "name": "Weather cloud cover"
+      },
+      "weather_humidity": {
+        "name": "Weather humidity"
+      },
+      "weather_pressure": {
+        "name": "Weather pressure"
+      },
+      "weather_temperature": {
+        "name": "Weather temperature"
+      },
+      "weather_wind_speed": {
+        "name": "Weather wind speed"
       }
     },
     "switch": {

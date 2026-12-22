@@ -22,6 +22,7 @@ from custom_components.gce_ecodevices3.models import (
     LoggerKind,
     LoggerUnit,
     TariffUnit,
+    Weather,
 )
 
 from .conftest import API_KEY, FakeEd3, http_response, load_fixture
@@ -544,3 +545,21 @@ def test_fixtures_hold_no_personal_data() -> None:
     assert fixture_json("system_info.json")["macAdress"] == "00-04-A3-00-00-01"
     tic = fixture_json("tic_state.json")
     assert (tic["ADSC"], tic["PRM"]) == ("000000000000", 0)
+
+
+async def test_weather(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """The weather of the dashboard is read without the place it is for."""
+    fake_ed3.add_json("/api/plugin/weather", "weather.json")
+
+    weather = await client.async_get_weather()
+
+    assert weather == Weather(
+        temperature=4.0, humidity=95, pressure=1004, wind_speed=3.1, clouds=100
+    )
+
+
+async def test_weather_turned_off(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """A device whose weather is turned off has none."""
+    fake_ed3.add("/api/plugin/weather", http_response({"bEnable": False, "temperature": 0}))
+
+    assert await client.async_get_weather() is None

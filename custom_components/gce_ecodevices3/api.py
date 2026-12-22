@@ -30,6 +30,7 @@ from .models import (
     TicConfig,
     TicData,
     Tore,
+    Weather,
     X8RExtension,
 )
 
@@ -370,6 +371,19 @@ class EcoDevices3Client:
                 unit=TariffUnit(unit) if unit is not None and unit in TariffUnit else None,
             )
         return tariffs
+
+    async def async_get_weather(self) -> Weather | None:
+        """Return the current weather of the dashboard, ``None`` when it is turned off."""
+        payload = _mapping(await self._request("/api/plugin/weather"))
+        if payload.get("bEnable") is not True:
+            return None
+        return Weather(
+            temperature=_number(payload.get("temperature")),
+            humidity=_number(payload.get("humidity")),
+            pressure=_number(payload.get("pressure")),
+            wind_speed=_number(payload.get("windSpeed")),
+            clouds=_number(payload.get("clouds")),
+        )
 
     async def async_get_daily_log(
         self, logger_id: int, start: datetime, *, euros: bool = False

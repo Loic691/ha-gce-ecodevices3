@@ -41,6 +41,7 @@ LOGGERS_PATH = "/api/object/core_logger"
 LOGGER_STATES = (LOGGERS_PATH, "filter_state")
 X8R_PATH = "/api/ebx/x8r"
 TARIFFS_PATH = "/api/object/tarif"
+WEATHER_PATH = "/api/plugin/weather"
 # Totals of the day answered for every counter, unless a test says otherwise.
 DAILY_QUANTITY = 3.5
 DAILY_COST = 0.42
@@ -59,6 +60,7 @@ _FIXTURES: dict[str | tuple[str, str], str] = {
     LOGGER_STATES: "loggers_state.json",
     X8R_PATH: "x8r.json",
     TARIFFS_PATH: "tariffs.json",
+    WEATHER_PATH: "weather.json",
 }
 
 

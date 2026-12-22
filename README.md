@@ -77,6 +77,10 @@ Each tariff priced per kWh on the device also gets a sensor in EUR/kWh, disabled
 
 A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3, in **Configuration > Entrées > Impulsions**: the value entered there is the volume in litres counted for one pulse, and must match your meter (`1` for one pulse per litre, `10` for one pulse per 10 litres, `0.1` for one pulse per 100 millilitres).
 
+### 🌤 Weather
+
+When the weather is turned on in the EcoDevices 3 dashboard, five sensors report what it shows now: temperature, humidity, pressure, wind speed and cloud cover. They are **disabled by default**. The device gets these values from an online service for the place entered in its settings: they are not measured by the device, and Home Assistant's own weather integrations are usually a better choice. The forecast of the next days and the place are not read. The route used is not in the API documentation of the manufacturer.
+
 ### 🎚 Relays and X-8R extensions
 
 One switch per relay. Each X-8R extension is a separate device, shown as connected through the EcoDevices 3. After a command the device is read again, so the switch shows the real state.
@@ -160,7 +164,7 @@ Automatic discovery works, but it is **not guaranteed**.
 | Data | Read every | Notes |
 |---|---|---|
 | Clamp inputs, voltage, relays, teleinformation frame | 5 seconds | One request per object |
-| Counters, tariffs, teleinformation status | 30 seconds | They change slowly |
+| Counters, tariffs, weather, teleinformation status | 30 seconds | They change slowly |
 | Totals of the day (consumption and cost) | 5 minutes | Two requests per counter in use |
 | List of extensions | 30 seconds while there is none, 5 seconds otherwise | An added or deleted X-8R is followed without reloading |
 | List of counters | When the entry is loaded | Reload the entry after adding a counter on the device |

@@ -46,6 +46,8 @@ async def test_diagnostics_hide_what_is_private(hass: HomeAssistant) -> None:
     assert len(diagnostics["tariffs"]) == 14
     assert len(diagnostics["daily"]) == 9
     assert diagnostics["daily_failures"] == 0
+    assert diagnostics["weather"]["temperature"] == 4.0
+    assert "48.8566" not in text
 
 
 async def test_diagnostics_of_a_bare_device(hass: HomeAssistant) -> None:
