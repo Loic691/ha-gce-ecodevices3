@@ -6,16 +6,18 @@ from dataclasses import asdict
 from typing import Any, Final
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.const import CONF_API_KEY, CONF_HOST
+from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant
 
 from .coordinator import EcoDevices3ConfigEntry
 
-# The key opens the device; the address, the MAC, the extension codes and the
-# identifiers of the electricity meter tell where and whose the installation is.
+# The key opens the device and the webhook identifier is a secret of its own; the
+# address, the MAC, the extension codes and the identifiers of the electricity
+# meter tell where and whose the installation is.
 TO_REDACT: Final = {
     CONF_API_KEY,
     CONF_HOST,
+    CONF_WEBHOOK_ID,
     "unique_id",
     "mac",
     "code",

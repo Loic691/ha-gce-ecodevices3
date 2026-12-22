@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -43,6 +44,10 @@ _LOGGER = logging.getLogger(__name__)
 # request in a few tens of milliseconds on a local network. Five seconds keeps
 # power readings useful for automations without loading its small web server.
 UPDATE_INTERVAL = timedelta(seconds=5)
+# A push of the device asks for a reading at once. Pushes closer than this, in
+# seconds, are answered by one reading: two changes a few seconds apart are both
+# seen at once, and a burst of pushes cannot flood the device.
+PUSH_COOLDOWN = 1.0
 # Counters and diagnostics only move slowly: they are read less often than the measurements.
 LOGGERS_INTERVAL = timedelta(seconds=30)
 # Totals of the day cost two requests per counter: they are read every few minutes.
@@ -99,6 +104,9 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             name=DOMAIN,
             update_interval=UPDATE_INTERVAL,
             always_update=False,
+            request_refresh_debouncer=Debouncer(
+                hass, _LOGGER, cooldown=PUSH_COOLDOWN, immediate=True
+            ),
         )
         self.client = client
         self.system_info = system_info

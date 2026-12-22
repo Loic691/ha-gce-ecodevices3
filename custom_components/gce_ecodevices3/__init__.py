@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT, Platform
-from homeassistant.core import HomeAssistant
+from aiohttp import hdrs
+from aiohttp.web import Request
+from homeassistant.components import webhook
+from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT, CONF_WEBHOOK_ID, Platform
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -20,7 +23,10 @@ from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator
 from .models import SystemInfo
 from .scan import async_update_address
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+
+# What a push of the device can send, but DELETE: Home Assistant refuses it on a webhook.
+WEBHOOK_METHODS = (hdrs.METH_GET, hdrs.METH_POST, hdrs.METH_PUT)
 
 
 class _WrongDeviceError(Exception):
@@ -81,6 +87,45 @@ async def async_setup_entry(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) 
     )
     coordinator.async_remember_x8r()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _async_register_webhook(hass, entry, coordinator)
+
+
+@callback
+def async_webhook_id(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) -> str:
+    """Return the webhook identifier of an entry, created the first time it is asked."""
+    if CONF_WEBHOOK_ID not in entry.data:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_WEBHOOK_ID: webhook.async_generate_id()}
+        )
+    webhook_id: str = entry.data[CONF_WEBHOOK_ID]
+    return webhook_id
+
+
+@callback
+def _async_register_webhook(
+    hass: HomeAssistant, entry: EcoDevices3ConfigEntry, coordinator: EcoDevices3Coordinator
+) -> None:
+    """Let the device ask for a reading at once, with a push sent from a scenario.
+
+    The call carries nothing: it only makes the integration read the device now
+    instead of at the next polling interval.
+    """
+    webhook_id = async_webhook_id(hass, entry)
+
+    async def handle(hass: HomeAssistant, webhook_id: str, request: Request) -> None:  # noqa: ARG001
+        """Read the device now; calls coming too close together are grouped."""
+        await coordinator.async_request_refresh()
+
+    webhook.async_register(
+        hass,
+        DOMAIN,
+        entry.title,
+        webhook_id,
+        handle,
+        local_only=True,
+        allowed_methods=WEBHOOK_METHODS,
+    )
+    entry.async_on_unload(lambda: webhook.async_unregister(hass, webhook_id))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) -> None:

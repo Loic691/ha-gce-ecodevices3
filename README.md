@@ -81,6 +81,25 @@ Each tariff priced per kWh on the device also gets a sensor in EUR/kWh, disabled
 
 A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3, in **Configuration > Entrées > Impulsions**: the value entered there is the volume in litres counted for one pulse, and must match your meter (`1` for one pulse per litre, `10` for one pulse per 10 litres, `0.1` for one pulse per 100 millilitres).
 
+### 🔌 Pulse inputs
+
+Each of the four pulse inputs also gets a **binary sensor** with the state the device reports for it. It is named after the input, as set on the EcoDevices 3. The device is read every 5 seconds, so a short pulse is not seen: the binary sensor suits a contact that stays open or closed (a door, a detector), not the counting of pulses, which the counters do.
+
+**Faster detection with a push.** The EcoDevices 3 can tell Home Assistant that something changed, instead of waiting for the next reading. The integration listens on a webhook: each call makes it read the device at once. The address to call is shown in the **Reconfigure** dialog of the device (**Settings → Devices & services → GCE EcoDevices 3 → ⋮ → Reconfigure**; close the dialog without saving). On the EcoDevices 3, create a **Push** object with the address and port of Home Assistant, the `/api/webhook/...` path as URI, the method `GET`, `POST` or `PUT` (not `DELETE`, which Home Assistant refuses) and no body, then two rules in a scene of the scenario engine for each thing to follow, because a rule only acts when its event becomes true:
+
+| Rule | Event | Result |
+|---|---|---|
+| Turned on | the state to follow, for example `Etat R1` | `SETON` + the push |
+| Turned off | `NOT` + the same state | `SETON` + the push |
+
+**Limits of the scenario engine** (firmware 1.4.0). The scenario engine of the EcoDevices 3 is very limited:
+
+- A rule cannot be triggered by the *change* of a state, only when a given state is reached. This is why the rules must be doubled, one for on and one for off, for each relay or input to follow.
+- No rule can be triggered by a label of the teleinformation (TIC): the editor only offers `Tension inst` and `Indice total` for the TIC, so a change of tariff period, for example, cannot send a push. Home Assistant sees it at the next reading.
+- A comparison is made between two sources: a fixed value cannot be entered.
+
+A single rule with several states joined by `OR` only reacts to the first one that turns on. Do not follow a pulse input wired to a meter this way: it would send a push for every pulse. Tested on a relay with firmware 1.4.0: Home Assistant saw the change in less than half a second. Nothing is written to the device by the integration. The webhook only answers calls from the local network, and the push is sent in plain HTTP. Calls closer than one second apart are grouped into one reading.
+
 ### 🌤 Weather
 
 When the weather is turned on in the EcoDevices 3 dashboard, five sensors report what it shows now: temperature, humidity, pressure, wind speed and cloud cover. They are **disabled by default**. The device gets these values from an online service for the place entered in its settings: they are not measured by the device, and Home Assistant's own weather integrations are usually a better choice. The forecast of the next days and the place are not read. The route used is not in the API documentation of the manufacturer.

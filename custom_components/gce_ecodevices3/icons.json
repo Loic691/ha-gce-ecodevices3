@@ -1,5 +1,13 @@
 {
   "entity": {
+    "binary_sensor": {
+      "pulse_input": {
+        "default": "mdi:electric-switch",
+        "state": {
+          "on": "mdi:electric-switch-closed"
+        }
+      }
+    },
     "sensor": {
       "error_status": {
         "default": "mdi:alert-circle-outline"

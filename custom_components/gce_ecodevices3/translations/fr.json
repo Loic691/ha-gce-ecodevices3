@@ -67,7 +67,7 @@
           "host": "Nom d'hôte ou adresse IP de l'EcoDevices 3.",
           "port": "Port HTTP de l'interface web (80 sauf si vous l'avez changé)."
         },
-        "description": "Changez l'adresse de {name}. Ce doit être le même appareil.",
+        "description": "Changez l'adresse de {name}. Ce doit être le même appareil.\n\nAdresse à donner à un push de l'EcoDevices 3 pour une lecture immédiate : {webhook_url}",
         "title": "Changer l'adresse"
       },
       "user": {
@@ -81,6 +81,11 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "pulse_input": {
+        "name": "Entrée {name}"
+      }
+    },
     "sensor": {
       "daily_failures": {
         "name": "Échecs de lecture des totaux du jour"

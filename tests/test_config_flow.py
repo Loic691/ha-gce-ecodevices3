@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import patch
 
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
-from homeassistant.const import CONF_API_KEY, CONF_DEVICE, CONF_HOST, CONF_PORT
+from homeassistant.const import CONF_API_KEY, CONF_DEVICE, CONF_HOST, CONF_PORT, CONF_WEBHOOK_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.network import NoURLAvailableError
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import pytest
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gce_ecodevices3.api import (
     EcoDevices3AuthError,
@@ -37,6 +40,11 @@ ERRORS = [
     (EcoDevices3ConnectionError("x"), "cannot_connect"),
     (EcoDevices3ResponseError("x"), "invalid_response"),
 ]
+
+
+def settings(entry: MockConfigEntry) -> dict[str, Any]:
+    """Return the data of an entry without the webhook identifier the integration adds."""
+    return {key: value for key, value in entry.data.items() if key != CONF_WEBHOOK_ID}
 
 
 async def test_user_flow(hass: HomeAssistant) -> None:
@@ -142,7 +150,7 @@ async def test_reauth_flow(hass: HomeAssistant) -> None:
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
-    assert entry.data == {**USER_INPUT, CONF_API_KEY: "new-key"}
+    assert settings(entry) == {**USER_INPUT, CONF_API_KEY: "new-key"}
 
 
 @pytest.mark.parametrize(("error", "reason"), ERRORS)
@@ -159,7 +167,7 @@ async def test_reauth_flow_errors_then_recovers(
         )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": reason}
-    assert entry.data == USER_INPUT
+    assert settings(entry) == USER_INPUT
 
     with patch_system_info():
         result = await hass.config_entries.flow.async_configure(
@@ -180,16 +188,22 @@ async def test_reauth_flow_wrong_device(hass: HomeAssistant) -> None:
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "wrong_device"
-    assert entry.data == USER_INPUT
+    assert settings(entry) == USER_INPUT
 
 
 async def test_reconfigure_flow(hass: HomeAssistant) -> None:
     """The address changes, the API key is kept."""
     entry = mock_entry()
     entry.add_to_hass(hass)
+    hass.config.internal_url = "http://192.0.2.1:8123"
     result = await entry.start_reconfigure_flow(hass)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "reconfigure"
+    # The dialog gives the address a push of the device must call.
+    webhook_id = entry.data[CONF_WEBHOOK_ID]
+    placeholders = result["description_placeholders"]
+    assert placeholders is not None
+    assert placeholders["webhook_url"] == f"http://192.0.2.1:8123/api/webhook/{webhook_id}"
 
     with patch_system_info():
         result = await hass.config_entries.flow.async_configure(
@@ -199,8 +213,27 @@ async def test_reconfigure_flow(hass: HomeAssistant) -> None:
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
-    assert entry.data == {**USER_INPUT, CONF_HOST: "192.0.2.20", CONF_PORT: 8080}
+    assert entry.data == {
+        **USER_INPUT,
+        CONF_HOST: "192.0.2.20",
+        CONF_PORT: 8080,
+        CONF_WEBHOOK_ID: webhook_id,
+    }
     assert entry.unique_id == MAC
+
+
+async def test_reconfigure_flow_without_known_address(hass: HomeAssistant) -> None:
+    """When Home Assistant does not know its own address, the path alone is given."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.gce_ecodevices3.config_flow.webhook.async_generate_url",
+        side_effect=NoURLAvailableError,
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+    placeholders = result["description_placeholders"]
+    assert placeholders is not None
+    assert placeholders["webhook_url"] == f"/api/webhook/{entry.data[CONF_WEBHOOK_ID]}"
 
 
 @pytest.mark.parametrize(("error", "reason"), ERRORS)
@@ -217,7 +250,7 @@ async def test_reconfigure_flow_errors_then_recovers(
         )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": reason}
-    assert entry.data == USER_INPUT
+    assert settings(entry) == USER_INPUT
 
     with patch_system_info():
         result = await hass.config_entries.flow.async_configure(
@@ -238,7 +271,7 @@ async def test_reconfigure_flow_wrong_device(hass: HomeAssistant) -> None:
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "wrong_device"
-    assert entry.data == USER_INPUT
+    assert settings(entry) == USER_INPUT
 
 
 async def test_user_flow_with_devices_found(

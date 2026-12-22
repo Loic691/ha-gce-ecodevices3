@@ -12,7 +12,8 @@
     "network"
   ],
   "dependencies": [
-    "network"
+    "network",
+    "webhook"
   ],
   "dhcp": [
     {

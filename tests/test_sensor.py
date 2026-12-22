@@ -115,8 +115,9 @@ async def test_single_device(hass: HomeAssistant) -> None:
     assert device.configuration_url == "http://192.0.2.10"
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters, 1 water flow
-    assert len(entities) == 7 + 8 * 4 + 51 + 21 * 2 + 9 * 2 + 11 + 1 + 2 + 5
+    # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters, 1 water flow,
+    # 4 pulse inputs
+    assert len(entities) == 7 + 8 * 4 + 51 + 21 * 2 + 9 * 2 + 11 + 1 + 2 + 5 + 4
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -339,7 +340,7 @@ async def test_device_without_tic(hass: HomeAssistant) -> None:
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 4 + 8 * 4 + 21 * 2 + 9 * 2 + 11 + 1 + 5 + SWITCHES
+        == 4 + 8 * 4 + 21 * 2 + 9 * 2 + 11 + 1 + 5 + 4 + SWITCHES
     )
 
 
@@ -593,7 +594,7 @@ async def test_device_without_counters(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 7 + 8 * 4 + 51 + 5 + SWITCHES
+        == 7 + 8 * 4 + 51 + 5 + 4 + SWITCHES
     )
 
 

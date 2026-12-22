@@ -6,14 +6,17 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any, override
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.components import webhook
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_API_KEY, CONF_DEVICE, CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.network import NoURLAvailableError
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import probatio
 
+from . import async_webhook_id
 from .api import (
     DEFAULT_PORT,
     EcoDevices3AuthError,
@@ -67,6 +70,18 @@ async def _async_probe(
     except EcoDevices3ResponseError:
         errors["base"] = "invalid_response"
     return None
+
+
+def _webhook_url(hass: HomeAssistant, entry: ConfigEntry) -> str:
+    """Return the address a push of the device must call, as seen from the local network."""
+    webhook_id = async_webhook_id(hass, entry)
+    try:
+        return webhook.async_generate_url(
+            hass, webhook_id, allow_external=False, prefer_external=False
+        )
+    except NoURLAvailableError:
+        # Home Assistant does not know its own address: the path alone.
+        return webhook.async_generate_path(webhook_id)
 
 
 class EcoDevices3ConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -230,6 +245,9 @@ class EcoDevices3ConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(
                 STEP_CONNECTION_SCHEMA, user_input or entry.data
             ),
-            description_placeholders={"name": entry.title},
+            description_placeholders={
+                "name": entry.title,
+                "webhook_url": _webhook_url(self.hass, entry),
+            },
             errors=errors,
         )

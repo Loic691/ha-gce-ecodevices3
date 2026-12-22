@@ -1,0 +1,72 @@
+"""Tests of the webhook a push of the device calls for an immediate reading."""
+
+from __future__ import annotations
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.const import CONF_WEBHOOK_ID, STATE_OFF, STATE_ON
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+import pytest
+from pytest_homeassistant.common import async_fire_time_changed
+from pytest_homeassistant.typing import ClientSessionGenerator
+
+from custom_components.gce_ecodevices3.const import DOMAIN
+from custom_components.gce_ecodevices3.coordinator import PUSH_COOLDOWN
+
+from .ha_common import ED3_PATH, MAC, mock_entry, patch_system_info, payload_of
+
+
+def state_of(hass: HomeAssistant) -> str:
+    """Return the state of the second pulse input."""
+    found = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, f"{MAC}_pulse_2_state")
+    assert found is not None
+    state = hass.states.get(found)
+    assert state is not None
+    return state.state
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT"])
+async def test_push_reads_the_device_at_once(
+    hass: HomeAssistant,
+    hass_client_no_auth: ClientSessionGenerator,
+    freezer: FrozenDateTimeFactory,
+    method: str,
+) -> None:
+    """A call of the webhook shows a change without waiting for the next reading."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    with patch_system_info():
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert state_of(hass) == STATE_OFF
+    # The identifier is created by the integration and kept with the entry.
+    webhook_id = entry.data[CONF_WEBHOOK_ID]
+    assert len(webhook_id) == 64
+
+    client = await hass_client_no_auth()
+    payload = payload_of(ED3_PATH)
+    payload["Pulse_state"] = [False, True, False, False]
+    with patch_system_info(ed3=payload):
+        response = await client.request(method, f"/api/webhook/{webhook_id}")
+        await hass.async_block_till_done()
+    assert response.status == 200
+    assert state_of(hass) == STATE_ON
+
+    # A second change shortly after is seen at once too.
+    freezer.tick(PUSH_COOLDOWN + 0.5)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    with patch_system_info():
+        await client.request(method, f"/api/webhook/{webhook_id}")
+        await hass.async_block_till_done()
+    assert state_of(hass) == STATE_OFF
+
+    # The identifier survives a reload, and an unloaded entry no longer listens.
+    with patch_system_info():
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.data[CONF_WEBHOOK_ID] == webhook_id
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    with patch_system_info(ed3=AssertionError("not asked")):
+        await client.request(method, f"/api/webhook/{webhook_id}")
+        await hass.async_block_till_done()

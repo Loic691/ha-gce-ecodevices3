@@ -10,6 +10,8 @@ First version, tested on an EcoDevices 3 with firmware 1.4.0 and one X-8R extens
 - Clamp inputs: power, current, apparent power, power factor.
 - Linky teleinformation, standard and historic modes: every label of the frame, Tempo colours.
 - Counters: energy or water index, cost in euros, consumption and cost since midnight, flow of water pulse inputs.
+- State of the four pulse inputs, as binary sensors.
+- Webhook for an immediate reading, to be called by a push of the device.
 - Tariffs per kWh entered on the device.
 - Current weather of the device dashboard, disabled by default.
 - Relays of the EcoDevices 3 and of its X-8R extensions, each X-8R as a device of its own, followed when added or removed while running.
