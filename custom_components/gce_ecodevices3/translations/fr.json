@@ -301,21 +301,23 @@
   },
   "options": {
     "abort": {
-      "cannot_connect": "Impossible de joindre l'appareil. Vérifiez l'adresse, le port et le réseau.",
+      "cannot_connect": "Impossible de joindre l'appareil. Si cela s'est produit pendant une mise en place, tout s'est arrêté là : vérifiez les scènes de l'EcoDevices 3 dans son interface web avant de rouvrir Configurer.",
       "invalid_auth": "L'appareil a refusé la clé API.",
       "invalid_response": "L'appareil a répondu, mais pas comme un EcoDevices 3.",
       "no_local_address": "Home Assistant ne connaît pas sa propre adresse sur le réseau local. Renseignez l'URL du réseau local dans Paramètres > Système > Réseau, puis recommencez.",
       "no_push": "L'EcoDevices 3 n'a aucun push. Créez-en un vide dans son interface web, menu Objets > Notification, puis recommencez : un push ne peut pas être créé d'ici.",
+      "nothing_missing": "Rien ne manque : l'EcoDevices 3 contient toutes les scènes et règles relevées avant la dernière mise en place.",
       "nothing_to_follow": "L'EcoDevices 3 n'a donné aucun relais ni aucune entrée à suivre.",
+      "others_changed": "Arrêt immédiat : une scène ou une règle de l'EcoDevices 3 qui n'est pas celle de l'intégration a changé ou disparu pendant la mise en place. Plus rien n'a été écrit. Vérifiez les scènes dans l'interface web de l'EcoDevices 3 ; Configurer > « Recréer ce que l'EcoDevices 3 a perdu » peut remettre les scènes et règles relevées avant la mise en place.",
       "push_gone": "Le push choisi n'existe plus sur l'EcoDevices 3. Rien n'a été modifié.",
-      "refused": "L'EcoDevices 3 a refusé une modification, ou n'a pas conservé la requête du push. Ce qui venait d'être créé a été retiré ; vérifiez le push, les scènes et les règles dans son interface web, puis recommencez en cochant moins de lignes."
+      "refused": "L'EcoDevices 3 a refusé une modification, ou n'a pas conservé la requête du push. Tout s'est arrêté là ; rouvrez Configurer pour terminer ou pour retirer ce qui a été mis en place, en cochant moins de lignes si la requête était trop longue."
     },
     "error": {
       "nothing_selected": "Cochez au moins un relais ou une entrée."
     },
     "step": {
       "confirm": {
-        "description": "Le push « {push} » appellera Home Assistant à l'adresse {address}.\n\n{elements} relais ou entrées suivis : {rules} règles dans {scenes} scène(s) nommée(s) « Home Assistant » seront créées sur l'EcoDevices 3 à la validation.\n\nLes règles et scènes déjà présentes sur l'EcoDevices 3 ne sont pas modifiées.",
+        "description": "Le push « {push} » appellera Home Assistant à l'adresse {address}.\n\n{elements} relais ou entrées suivis : {rules} règles dans {scenes} scène(s) nommée(s) « Home Assistant » seront créées sur l'EcoDevices 3 à la validation.\n\nLes règles et scènes déjà présentes sur l'EcoDevices 3 ne sont pas modifiées.\n\nLes modifications sont envoyées une par une, et vos propres scènes et règles sont contrôlées après chacune : cela prend quelques secondes par ligne. Ne fermez pas cette fenêtre.",
         "title": "Confirmation"
       },
       "elements": {
@@ -338,7 +340,8 @@
         "description": "L'EcoDevices 3 appelle déjà Home Assistant quand ce que vous avez coché change.",
         "menu_options": {
           "push": "Changer le push ou les éléments suivis",
-          "remove": "Retirer ce qui a été mis en place sur l'EcoDevices 3"
+          "remove": "Retirer ce qui a été mis en place sur l'EcoDevices 3",
+          "restore": "Recréer ce que l'EcoDevices 3 a perdu"
         },
         "title": "Push de l'EcoDevices 3"
       },
@@ -359,6 +362,10 @@
       "remove": {
         "description": "Les {rules} règles et {scenes} scène(s) créées sur l'EcoDevices 3 seront supprimées. Rien d'autre n'est touché.\n\nLe push retrouve l'adresse et la requête qu'il avait avant, quand elles sont connues. Un push réglé par une version précédente de l'intégration est laissé tel quel : il n'est simplement plus envoyé.",
         "title": "Retirer"
+      },
+      "restore": {
+        "description": "{scenes} scène(s) et {rules} règle(s) relevées avant la dernière mise en place ne sont plus sur l'EcoDevices 3. Elles seront recréées, une par une, avec les mêmes noms et le même contenu. Une règle recréée reçoit un nouvel identifiant.\n\nLes réglages non relevés (icône, mode séquentiel, règle désactivée) ne sont pas remis : vérifiez-les ensuite.",
+        "title": "Recréer ce qui a été perdu"
       }
     }
   }

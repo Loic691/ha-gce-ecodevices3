@@ -32,11 +32,14 @@ from .api import (
     EcoDevices3ResponseError,
 )
 from .const import (
+    CONF_CREATED_RULES,
+    CONF_CREATED_SCENES,
     CONF_METER_PULSES,
     CONF_PULSES,
     CONF_PUSH_BEFORE,
     CONF_PUSH_ID,
     CONF_RELAYS,
+    CONF_SNAPSHOT,
     CONF_X8R_RELAYS,
     DEFAULT_NAME,
     DOMAIN,
@@ -49,7 +52,10 @@ from .push_setup import (
     Created,
     PushSetupError,
     async_apply,
+    async_missing,
     async_remove,
+    async_restore,
+    async_snapshot,
     elements_of,
     scene_count,
 )
@@ -330,8 +336,14 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         user_input: dict[str, Any] | None = None,  # noqa: ARG002 - a menu or the next step
     ) -> ConfigFlowResult:
         """Offer to remove what was set, once something was."""
-        if CONF_PUSH_ID in self.config_entry.options:
-            return self.async_show_menu(step_id="init", menu_options=["push", "remove"])
+        options = self.config_entry.options
+        choices = ["push"]
+        if CONF_PUSH_ID in options:
+            choices.append("remove")
+        if CONF_SNAPSHOT in options:
+            choices.append("restore")
+        if len(choices) > 1:
+            return self.async_show_menu(step_id="init", menu_options=choices)
         return await self.async_step_push()
 
     async def async_step_push(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -482,20 +494,30 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         assert push is not None  # noqa: S101 - set by the first step
         entry = self.config_entry
         if user_input is not None:
+            client = entry.runtime_data.client
             choice: dict[str, Any] = {CONF_PUSH_ID: push.object_id, **self._choice}
+            previous = Created.from_options(entry.options)
             try:
+                snapshot = await async_snapshot(client, previous)
+                # Kept before the first change: it says what to create again if anything is lost.
+                self.hass.config_entries.async_update_entry(
+                    entry, options={**entry.options, CONF_SNAPSHOT: snapshot}
+                )
                 created = await async_apply(
-                    entry.runtime_data.client,
+                    client,
                     push_id=push.object_id,
                     address=self._address[0],
                     port=self._address[1],
                     webhook_path=webhook.async_generate_path(async_webhook_id(self.hass, entry)),
                     elements=elements_of(choice, entry.runtime_data.data.ed3.object_id),
-                    previous=Created.from_options(entry.options),
+                    previous=previous,
+                    snapshot=snapshot,
                 )
             except PushSetupError as err:
                 return self._async_stop(err)
-            return self.async_create_entry(data={**choice, **created.as_options()})
+            return self.async_create_entry(
+                data={**choice, **created.as_options(), CONF_SNAPSHOT: snapshot}
+            )
         elements = sum(len(values) for values in self._choice.values())
         rules = elements * RULES_PER_ELEMENT
         return self.async_show_form(
@@ -511,29 +533,62 @@ class EcoDevices3OptionsFlow(OptionsFlow):
 
     @callback
     def _async_stop(self, err: PushSetupError) -> ConfigFlowResult:
-        """End the flow after a failure, remembering only what is left on the device."""
+        """End the flow after a failure, remembering what is left on the device."""
         entry = self.config_entry
-        options: dict[str, Any] = {}
-        if err.left:
-            kept = {key: value for key, value in entry.options.items() if key != CONF_PUSH_BEFORE}
-            options = {**kept, **err.left.as_options()}
-        self.hass.config_entries.async_update_entry(entry, options=options)
+        gone = (CONF_PUSH_BEFORE, CONF_CREATED_RULES, CONF_CREATED_SCENES)
+        # With nothing left on the device, only the note of its scenes is worth keeping.
+        kept = {
+            key: value
+            for key, value in entry.options.items()
+            if (key not in gone if err.left else key == CONF_SNAPSHOT)
+        }
+        self.hass.config_entries.async_update_entry(
+            entry, options={**kept, **(err.left.as_options() if err.left else {})}
+        )
         return self.async_abort(reason=err.reason)
 
     async def async_step_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Remove the scenes and rules created on the device."""
         entry = self.config_entry
+        created = Created.from_options(entry.options)
         if user_input is not None:
+            client = entry.runtime_data.client
             try:
-                await async_remove(entry.runtime_data.client, Created.from_options(entry.options))
+                snapshot = await async_snapshot(client, created)
+                self.hass.config_entries.async_update_entry(
+                    entry, options={**entry.options, CONF_SNAPSHOT: snapshot}
+                )
+                await async_remove(client, created, snapshot)
             except PushSetupError as err:
                 return self._async_stop(err)
             return self.async_create_entry(data={})
-        created = Created.from_options(entry.options)
         return self.async_show_form(
             step_id="remove",
             description_placeholders={
                 "rules": str(len(created.rule_ids)),
                 "scenes": str(len(created.scene_ids)),
             },
+        )
+
+    async def async_step_restore(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Create again the scenes and rules of the user the device lost."""
+        entry = self.config_entry
+        client = entry.runtime_data.client
+        snapshot = entry.options[CONF_SNAPSHOT]
+        try:
+            if user_input is not None:
+                await async_restore(client, snapshot)
+                # Rules created again have new identifiers: note the device as it is now.
+                again = await async_snapshot(client, Created.from_options(entry.options))
+                return self.async_create_entry(data={**entry.options, CONF_SNAPSHOT: again})
+            scenes, rules = await async_missing(client, snapshot)
+        except PushSetupError as err:
+            return self.async_abort(reason=err.reason)
+        if not scenes and not rules:
+            return self.async_abort(reason="nothing_missing")
+        return self.async_show_form(
+            step_id="restore",
+            description_placeholders={"rules": str(rules), "scenes": str(scenes)},
         )

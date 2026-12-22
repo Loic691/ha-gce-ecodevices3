@@ -82,3 +82,57 @@ async def test_push_reads_the_device_at_once(
     with patch_system_info(ed3=AssertionError("not asked")):
         await client.request(method, f"/api/webhook/{webhook_id}")
         await hass.async_block_till_done()
+
+
+def entity_state(hass: HomeAssistant, domain: str, key: str) -> str:
+    """Return the state of an entity of the fake device."""
+    found = er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{MAC}_{key}")
+    assert found is not None
+    state = hass.states.get(found)
+    assert state is not None
+    return state.state
+
+
+async def test_pushed_states_are_shown_at_once(hass: HomeAssistant) -> None:
+    """The states a push carries are shown before the device is read again."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    with patch_system_info():
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    before = coordinator.data
+
+    # Nothing usable: nothing changes, not even the data object.
+    coordinator.async_apply_push({"test": "x", "pw": "-13.01", "r9": "ON", "r1": "OFF"})
+    assert coordinator.data is before
+
+    coordinator.async_apply_push({"r1": "ON", "p2": "on", "x0r3": "ON", "p1": "maybe"})
+    await hass.async_block_till_done()
+    assert entity_state(hass, "switch", "relay_1") == STATE_ON
+    assert entity_state(hass, "switch", "relay_2") == STATE_OFF
+    assert entity_state(hass, "binary_sensor", "pulse_2_state") == STATE_ON
+    assert entity_state(hass, "switch", "x8r_0_relay_3") == STATE_ON
+    assert entity_state(hass, "switch", "x8r_0_relay_4") == STATE_OFF
+
+    coordinator.async_apply_push({"r1": "OFF"})
+    await hass.async_block_till_done()
+    assert entity_state(hass, "switch", "relay_1") == STATE_OFF
+    assert entity_state(hass, "binary_sensor", "pulse_2_state") == STATE_ON
+
+
+async def test_push_is_confirmed_by_the_device(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """A state the device does not confirm does not last."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    with patch_system_info():
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        client = await hass_client_no_auth()
+        response = await client.get(f"/api/webhook/{entry.data[CONF_WEBHOOK_ID]}?p2=ON")
+        await hass.async_block_till_done()
+
+    assert response.status == 200
+    assert state_of(hass) == STATE_OFF

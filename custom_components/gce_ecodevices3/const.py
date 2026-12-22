@@ -21,3 +21,5 @@ CONF_CREATED_SCENES: Final = "created_scenes"
 CONF_CREATED_RULES: Final = "created_rules"
 # The push as it was before the integration changed it, to put it back.
 CONF_PUSH_BEFORE: Final = "push_before"
+# Scenes and rules of the user, noted before the device is changed.
+CONF_SNAPSHOT: Final = "snapshot"

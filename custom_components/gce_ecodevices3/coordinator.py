@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import logging
 from typing import override
@@ -36,6 +37,7 @@ from .models import (
     Weather,
     X8RExtension,
 )
+from .push_setup import pulse_key, pushed_states, relay_key, x8r_key
 from .scan import async_update_address
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,6 +145,46 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self._x8r_missing: dict[int, int] = {}
         self.x8r_with_switches: set[int] = set()
         """Positions of the extensions whose switches exist; emptied of a removed one."""
+
+    @callback
+    def async_apply_push(self, query: Mapping[str, str]) -> None:
+        """Show at once the states a push of the device carries.
+
+        The reading that follows confirms them: a state that is not the one of
+        the device does not last.
+        """
+        states = pushed_states(query)
+        if not states:
+            return
+        data = self.data
+        ed3 = replace(
+            data.ed3,
+            relays=tuple(
+                replace(relay, is_on=states.get(relay_key(relay.number), relay.is_on))
+                for relay in data.ed3.relays
+            ),
+            pulses=tuple(
+                replace(pulse, is_active=states.get(pulse_key(pulse.number), pulse.is_active))
+                for pulse in data.ed3.pulses
+            ),
+        )
+        x8r = tuple(
+            replace(
+                extension,
+                relays=tuple(
+                    replace(
+                        relay,
+                        is_on=states.get(x8r_key(extension.index, relay.number), relay.is_on),
+                    )
+                    for relay in extension.relays
+                ),
+            )
+            for extension in data.x8r
+        )
+        pushed = replace(data, ed3=ed3, x8r=x8r)
+        if pushed != data:
+            self.data = pushed
+            self.async_update_listeners()
 
     @override
     async def _async_update_data(self) -> EcoDevices3Data:

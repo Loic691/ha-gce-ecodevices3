@@ -8,13 +8,19 @@ one call says it all.
 Only what was created here is ever removed: the identifiers are remembered, and
 each one is checked against what the device holds before it is deleted. The push
 is remembered as it was before its first change, and put back when removing.
+
+The device is fragile when written to. Changes are therefore sent one at a
+time, with a pause, and only the ones that are needed: a rule is taken out of
+its scene before it is deleted, so that a scene never names a rule that is
+gone. The scenes and rules of the user are noted before the first change and
+looked at again after each one: at the first difference everything stops.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import batched
 from typing import Any, Final
 
 from . import scenario
@@ -22,7 +28,6 @@ from .api import (
     EcoDevices3Client,
     EcoDevices3ConnectionError,
     EcoDevices3Error,
-    EcoDevices3ResponseError,
 )
 from .const import (
     CONF_CREATED_RULES,
@@ -33,18 +38,29 @@ from .const import (
     CONF_RELAYS,
     CONF_X8R_RELAYS,
 )
-from .models import Push
+from .models import Push, Rule, Scene
 
 SCENE_NAME: Final = "Home Assistant"
 RULE_PREFIX: Final = "HA "
 # Each relay or input needs two rules: one when it turns on, one when it turns off.
 RULES_PER_ELEMENT: Final = 2
 _ELEMENTS_PER_SCENE: Final = scenario.RULES_PER_SCENE // RULES_PER_ELEMENT
+_STATE_NAMES: Final = (("on", ()), ("off", (scenario.OPERATOR_NOT,)))
+
+type Snapshot = dict[str, list[list[Any]]]
+"""Scenes and rules of the user, as lists that can be kept in the options of an entry."""
 _INDEX_MASK: Final = 0xFFFF
 
 # Port given back to a push that had none.
 DEFAULT_PUSH_PORT: Final = 80
 
+# How the device writes a state in the call of a push.
+_STATES: Final = {"ON": True, "OFF": False}
+
+# Seconds left to the device after each change, before it is read again.
+WRITE_PAUSE = 1.0
+
+REASON_OTHERS_CHANGED: Final = "others_changed"
 REASON_PUSH_GONE: Final = "push_gone"
 REASON_REFUSED: Final = "refused"
 REASON_CANNOT_CONNECT: Final = "cannot_connect"
@@ -119,6 +135,26 @@ class PushSetupError(Exception):
         self.left = left or Created()
 
 
+def relay_key(number: int | str) -> str:
+    """Return the name of a relay of the device in the call of the push."""
+    return f"r{number}"
+
+
+def pulse_key(number: int | str) -> str:
+    """Return the name of a pulse input in the call of the push."""
+    return f"p{number}"
+
+
+def x8r_key(index: int, number: int | str) -> str:
+    """Return the name of a relay of an X-8R in the call of the push."""
+    return f"x{index}r{number}"
+
+
+def pushed_states(query: Mapping[str, str]) -> dict[str, bool]:
+    """Return the states a call of the push carries; anything else is left out."""
+    return {key: _STATES[value.upper()] for key, value in query.items() if value.upper() in _STATES}
+
+
 def scene_count(elements: int) -> int:
     """Return how many scenes a number of relays and inputs needs."""
     return -(-elements // _ELEMENTS_PER_SCENE)
@@ -129,11 +165,11 @@ def elements_of(options: Mapping[str, Any], ed3_object_id: int | None) -> tuple[
     found: list[Element] = []
     if ed3_object_id is not None:
         found += [
-            Element(f"r{number}", scenario.ed3_relay_state(ed3_object_id, int(number)))
+            Element(relay_key(number), scenario.ed3_relay_state(ed3_object_id, int(number)))
             for number in options.get(CONF_RELAYS, ())
         ]
         found += [
-            Element(f"p{number}", scenario.ed3_pulse_state(ed3_object_id, int(number)))
+            Element(pulse_key(number), scenario.ed3_pulse_state(ed3_object_id, int(number)))
             for field in (CONF_PULSES, CONF_METER_PULSES)
             for number in options.get(field, ())
         ]
@@ -141,7 +177,7 @@ def elements_of(options: Mapping[str, Any], ed3_object_id: int | None) -> tuple[
         object_id, _, number = value.partition(":")
         found.append(
             Element(
-                f"x{int(object_id) & _INDEX_MASK}r{number}",
+                x8r_key(int(object_id) & _INDEX_MASK, number),
                 scenario.x8r_relay_state(int(object_id), int(number)),
             )
         )
@@ -154,26 +190,12 @@ def push_uri(webhook_path: str, elements: Sequence[Element]) -> str:
     return f"{webhook_path}?{query}" if query else webhook_path
 
 
-async def _async_delete(client: EcoDevices3Client, created: Created) -> None:
-    """Delete what is still on the device and still looks like what was created."""
-    if not created.scene_ids and not created.rule_ids:
-        return
-    ours = set(created.rule_ids)
-    scenes = {scene.object_id: scene for scene in await client.async_get_scenes()}
-    rules = {rule.object_id: rule for rule in await client.async_get_rules()}
-    for rule_id in created.rule_ids:
-        rule = rules.get(rule_id)
-        if rule is not None and (rule.name or "").startswith(RULE_PREFIX):
-            await client.async_delete_rule(rule_id)
-    for scene_id in created.scene_ids:
-        scene = scenes.get(scene_id)
-        # A scene that got a rule from someone else is theirs to keep.
-        if (
-            scene is not None
-            and (scene.name or "").startswith(SCENE_NAME)
-            and ours.issuperset(scene.rule_ids)
-        ):
-            await client.async_delete_scene(scene_id)
+def _scene_line(scene: Scene) -> list[Any]:
+    return [scene.object_id, scene.name, list(scene.rule_ids), scene.is_enabled]
+
+
+def _rule_line(rule: Rule) -> list[Any]:
+    return [rule.object_id, rule.name, list(rule.inputs), list(rule.outputs), rule.is_enabled]
 
 
 def _reason(err: EcoDevices3Error) -> str:
@@ -181,71 +203,239 @@ def _reason(err: EcoDevices3Error) -> str:
     return REASON_CANNOT_CONNECT if isinstance(err, EcoDevices3ConnectionError) else REASON_REFUSED
 
 
-async def _async_put_back(client: EcoDevices3Client, before: PushBefore | None) -> None:
-    """Give a push the address and the request it had, if it still exists."""
-    if before is None:
-        return
-    if before.push_id in {push.object_id for push in await client.async_get_pushes()}:
-        await client.async_set_push(
-            before.push_id, address=before.address, port=before.port, uri=before.uri
-        )
-
-
-async def async_remove(client: EcoDevices3Client, created: Created) -> None:
-    """Remove the scenes and rules created on the device, and put the push back."""
+async def async_snapshot(client: EcoDevices3Client, created: Created) -> Snapshot:
+    """Note the scenes and rules that are not the ones of the integration."""
     try:
-        await _async_delete(client, created)
-        await _async_put_back(client, created.before)
+        scenes = await client.async_get_scenes()
+        rules = await client.async_get_rules()
     except EcoDevices3Error as err:
         raise PushSetupError(_reason(err), created) from err
+    return {
+        "scenes": [_scene_line(s) for s in scenes if s.object_id not in created.scene_ids],
+        "rules": [_rule_line(r) for r in rules if r.object_id not in created.rule_ids],
+    }
 
 
-async def _async_before(
-    client: EcoDevices3Client, push_id: int, previous: Created, pushes: Sequence[Push]
-) -> PushBefore | None:
-    """Return the push as it was before the integration, putting another one back.
-
-    A push already changed by an earlier setup that kept no memory of it cannot
-    be read as it was: nothing is remembered for it.
-    """
-    if previous.before and previous.before.push_id == push_id:
-        return previous.before
-    await _async_put_back(client, previous.before)
-    if previous.before is None and (previous.scene_ids or previous.rule_ids):
-        return None
-    push = next(push for push in pushes if push.object_id == push_id)
-    return PushBefore(
-        push_id=push_id,
-        address=push.address or "",
-        port=push.port or DEFAULT_PUSH_PORT,
-        uri=await client.async_get_push_request(push_id) or "",
+async def async_missing(client: EcoDevices3Client, snapshot: Snapshot) -> tuple[int, int]:
+    """Count the noted scenes and rules the device no longer holds."""
+    try:
+        scenes = {scene.object_id for scene in await client.async_get_scenes()}
+        rules = {rule.object_id for rule in await client.async_get_rules()}
+    except EcoDevices3Error as err:
+        raise PushSetupError(_reason(err)) from err
+    return (
+        sum(1 for line in snapshot.get("scenes", ()) if line[0] not in scenes),
+        sum(1 for line in snapshot.get("rules", ()) if line[0] not in rules),
     )
 
 
-async def _async_create(
-    client: EcoDevices3Client,
-    elements: Sequence[Element],
-    target: int,
-    scene_ids: list[int],
-    rule_ids: list[int],
-) -> None:
-    """Create the rules and their scenes; what is created is added to the lists at once."""
-    for position, chunk in enumerate(batched(elements, _ELEMENTS_PER_SCENE, strict=False)):
-        in_scene: list[int] = []
-        for element in chunk:
-            for state, operators in (("on", ()), ("off", (scenario.OPERATOR_NOT,))):
-                rule_id = await client.async_create_rule(
-                    f"{RULE_PREFIX}{element.key} {state}",
-                    (*operators, element.source),
-                    (scenario.ACTION_SET_ON, target),
+async def async_restore(client: EcoDevices3Client, snapshot: Snapshot) -> None:
+    """Create again the noted scenes and rules the device lost.
+
+    A rule created again gets a new identifier: the scenes created again name it.
+    """
+    try:
+        scenes = {scene.object_id for scene in await client.async_get_scenes()}
+        rules = {rule.object_id for rule in await client.async_get_rules()}
+        renamed: dict[int, int] = {}
+        for rule_id, name, inputs, outputs, _enabled in snapshot.get("rules", ()):
+            if rule_id not in rules:
+                renamed[rule_id] = await client.async_create_rule(name or "", inputs, outputs)
+                await asyncio.sleep(WRITE_PAUSE)
+        known = rules | set(renamed)
+        for scene_id, name, rule_ids, _enabled in snapshot.get("scenes", ()):
+            if scene_id not in scenes:
+                new_id = await client.async_create_scene(name or "")
+                await asyncio.sleep(WRITE_PAUSE)
+                await client.async_set_scene_rules(
+                    new_id, [renamed.get(rule, rule) for rule in rule_ids if rule in known]
                 )
-                rule_ids.append(rule_id)
-                in_scene.append(rule_id)
-        scene_id = await client.async_create_scene(
-            SCENE_NAME if not position else f"{SCENE_NAME} {position + 1}"
+                await asyncio.sleep(WRITE_PAUSE)
+    except EcoDevices3Error as err:
+        raise PushSetupError(_reason(err)) from err
+
+
+class _Work:
+    """Send one change at a time, and watch that nothing of the user moves."""
+
+    def __init__(self, client: EcoDevices3Client, previous: Created, snapshot: Snapshot) -> None:
+        self.client = client
+        self.scene_ids = list(previous.scene_ids)
+        self.rule_ids = list(previous.rule_ids)
+        self.before = previous.before
+        self._snapshot = snapshot
+        self.scenes: dict[int, Scene] = {}
+        self.rules: dict[int, Rule] = {}
+
+    def created(self) -> Created:
+        """Return what the integration holds on the device right now."""
+        return Created(tuple(self.scene_ids), tuple(self.rule_ids), self.before)
+
+    async def check(self) -> None:
+        """Read the device again; stop if a scene or a rule of the user changed."""
+        self.scenes = {scene.object_id: scene for scene in await self.client.async_get_scenes()}
+        self.rules = {rule.object_id: rule for rule in await self.client.async_get_rules()}
+        for line in self._snapshot.get("scenes", ()):
+            scene = self.scenes.get(line[0])
+            if scene is None or _scene_line(scene) != line:
+                raise PushSetupError(REASON_OTHERS_CHANGED)
+        for line in self._snapshot.get("rules", ()):
+            rule = self.rules.get(line[0])
+            if rule is None or _rule_line(rule) != line:
+                raise PushSetupError(REASON_OTHERS_CHANGED)
+
+    async def settle(self) -> None:
+        """Leave the device a moment after a change, then look at it again."""
+        await asyncio.sleep(WRITE_PAUSE)
+        await self.check()
+
+    async def write(self, change: Awaitable[None]) -> None:
+        """Send one change, then let the device settle."""
+        await change
+        await self.settle()
+
+    async def create(self, change: Awaitable[int], ids: list[int]) -> int:
+        """Create a scene or a rule, remember it at once, then let the device settle."""
+        new_id = await change
+        ids.append(new_id)
+        await self.settle()
+        return new_id
+
+    async def delete(self, change: Awaitable[None], ids: list[int], old_id: int) -> None:
+        """Delete a scene or a rule, forget it at once, then let the device settle."""
+        await change
+        ids.remove(old_id)
+        await self.settle()
+
+    def forget_what_is_gone(self) -> None:
+        """Keep only what is still on the device and still looks like what was created."""
+        self.rule_ids = [
+            rule_id
+            for rule_id in self.rule_ids
+            if rule_id in self.rules and (self.rules[rule_id].name or "").startswith(RULE_PREFIX)
+        ]
+        self.scene_ids = [
+            scene_id
+            for scene_id in self.scene_ids
+            if scene_id in self.scenes and (self.scenes[scene_id].name or "").startswith(SCENE_NAME)
+        ]
+
+    async def drop(self, rule_ids: Sequence[int]) -> None:
+        """Delete rules: out of their scene first, then the scenes left empty."""
+        # A rule named by a scene that is not one of the integration is no longer
+        # ours to delete: it is left where it is, and forgotten.
+        elsewhere = {
+            rule
+            for scene_id, scene in self.scenes.items()
+            if scene_id not in self.scene_ids
+            for rule in scene.rule_ids
+        }
+        self.rule_ids = [rule for rule in self.rule_ids if rule not in elsewhere]
+        rule_ids = [rule for rule in rule_ids if rule not in elsewhere]
+        gone = set(rule_ids)
+        for scene_id in self.scene_ids:
+            held = self.scenes[scene_id].rule_ids
+            if gone.intersection(held):
+                await self.write(
+                    self.client.async_set_scene_rules(
+                        scene_id, [rule for rule in held if rule not in gone]
+                    )
+                )
+        for rule_id in rule_ids:
+            await self.delete(self.client.async_delete_rule(rule_id), self.rule_ids, rule_id)
+        for scene_id in list(self.scene_ids):
+            if not self.scenes[scene_id].rule_ids:
+                await self.delete(
+                    self.client.async_delete_scene(scene_id), self.scene_ids, scene_id
+                )
+
+    async def put_back(self) -> None:
+        """Give the push the address and the request it had, if it still exists."""
+        before = self.before
+        if before is None:
+            return
+        if before.push_id in {push.object_id for push in await self.client.async_get_pushes()}:
+            await self.write(
+                self.client.async_set_push(
+                    before.push_id, address=before.address, port=before.port, uri=before.uri
+                )
+            )
+        self.before = None
+
+    async def place(self, rule_ids: Sequence[int]) -> None:
+        """Put rules in a scene of the integration that has room, or in a new one."""
+        placed = {rule for scene_id in self.scene_ids for rule in self.scenes[scene_id].rule_ids}
+        missing = [rule_id for rule_id in rule_ids if rule_id not in placed]
+        if not missing:
+            return
+        scene_id = next(
+            (
+                scene_id
+                for scene_id in self.scene_ids
+                if len(self.scenes[scene_id].rule_ids) + len(missing) <= scenario.RULES_PER_SCENE
+            ),
+            None,
         )
-        scene_ids.append(scene_id)
-        await client.async_set_scene_rules(scene_id, in_scene)
+        if scene_id is None:
+            names = {self.scenes[known].name for known in self.scene_ids}
+            name = next(
+                name
+                for number in range(1, len(names) + 2)
+                if (name := SCENE_NAME if number == 1 else f"{SCENE_NAME} {number}") not in names
+            )
+            scene_id = await self.create(self.client.async_create_scene(name), self.scene_ids)
+        await self.write(
+            self.client.async_set_scene_rules(scene_id, [*self.scenes[scene_id].rule_ids, *missing])
+        )
+
+
+async def _async_run(work: _Work, steps: Callable[[], Awaitable[None]]) -> Created:
+    """Run changes; a failure reports what the integration holds at that moment."""
+    try:
+        await work.check()
+        work.forget_what_is_gone()
+        await steps()
+    except EcoDevices3Error as err:
+        raise PushSetupError(_reason(err), work.created()) from err
+    except PushSetupError as err:
+        raise PushSetupError(err.reason, work.created()) from err
+    return work.created()
+
+
+async def async_remove(client: EcoDevices3Client, created: Created, snapshot: Snapshot) -> Created:
+    """Remove the scenes and rules created on the device, and put the push back."""
+    work = _Work(client, created, snapshot)
+
+    async def steps() -> None:
+        await work.drop(list(work.rule_ids))
+        await work.put_back()
+
+    return await _async_run(work, steps)
+
+
+async def _async_set_push(  # noqa: PLR0913 - one value per setting of the push
+    work: _Work, push: Push, previous: Created, *, address: str, port: int, uri: str
+) -> None:
+    """Remember the push as it was, set it, and check that the device kept the request."""
+    fresh = not previous.rule_ids and not previous.scene_ids
+    moved = previous.before is not None and previous.before.push_id != push.object_id
+    if moved:
+        await work.put_back()
+    if work.before is None and (fresh or moved):
+        # A push already set by an earlier setup cannot be read as it was.
+        work.before = PushBefore(
+            push_id=push.object_id,
+            address=push.address or "",
+            port=push.port or DEFAULT_PUSH_PORT,
+            uri=await work.client.async_get_push_request(push.object_id) or "",
+        )
+    await work.write(
+        work.client.async_set_push(push.object_id, address=address, port=port, uri=uri)
+    )
+    if await work.client.async_get_push_request(push.object_id) != uri:
+        # Too long for the device, most likely: it would call a wrong address.
+        await work.put_back()
+        raise PushSetupError(REASON_REFUSED)
 
 
 async def async_apply(  # noqa: PLR0913 - one value per setting of the push
@@ -257,44 +447,49 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
     webhook_path: str,
     elements: Sequence[Element],
     previous: Created,
+    snapshot: Snapshot,
 ) -> Created:
-    """Set the push, then create the scenes and rules that send it.
+    """Set the push, and bring the scenes and rules to what the elements need.
 
-    What was created before is removed first. When the device refuses a step,
-    what this call created is removed again, the push is put back, and the
-    error says what is left.
+    Rules that are already right are kept. At the first failure everything
+    stops as it is, and the error says what the integration holds on the device.
     """
-    try:
-        pushes = await client.async_get_pushes()
-    except EcoDevices3Error as err:
-        raise PushSetupError(_reason(err), previous) from err
-    if push_id not in {push.object_id for push in pushes}:
-        raise PushSetupError(REASON_PUSH_GONE, previous)
-    try:
-        await _async_delete(client, previous)
-        before = await _async_before(client, push_id, previous, pushes)
-    except EcoDevices3Error as err:
-        raise PushSetupError(_reason(err), previous) from err
-
+    work = _Work(client, previous, snapshot)
     target = scenario.push_send(push_id)
     uri = push_uri(webhook_path, elements)
-    scene_ids: list[int] = []
-    rule_ids: list[int] = []
-    written = False
-    try:
-        await client.async_set_push(push_id, address=address, port=port, uri=uri)
-        written = True
-        if await client.async_get_push_request(push_id) != uri:
-            # Too long for the device, most likely: it would call a wrong address.
-            raise EcoDevices3ResponseError("The device did not keep the request of the push")
-        await _async_create(client, elements, target, scene_ids, rule_ids)
-    except EcoDevices3Error as err:
-        made = Created(tuple(scene_ids), tuple(rule_ids), before)
-        try:
-            await _async_delete(client, made)
-            if written:
-                await _async_put_back(client, before)
-        except EcoDevices3Error:
-            raise PushSetupError(_reason(err), made) from err
-        raise PushSetupError(_reason(err)) from err
-    return Created(tuple(scene_ids), tuple(rule_ids), before)
+    wanted = {
+        f"{RULE_PREFIX}{element.key} {state}": (
+            (*operators, element.source),
+            (scenario.ACTION_SET_ON, target),
+        )
+        for element in elements
+        for state, operators in _STATE_NAMES
+    }
+
+    async def steps() -> None:
+        pushes = await client.async_get_pushes()
+        push = next((push for push in pushes if push.object_id == push_id), None)
+        if push is None:
+            raise PushSetupError(REASON_PUSH_GONE)
+        kept: dict[str, int] = {}
+        for rule_id in work.rule_ids:
+            rule = work.rules[rule_id]
+            name = rule.name or ""
+            if name not in kept and wanted.get(name) == (rule.inputs, rule.outputs):
+                kept[name] = rule_id
+        await work.drop([rule_id for rule_id in work.rule_ids if rule_id not in kept.values()])
+
+        await _async_set_push(work, push, previous, address=address, port=port, uri=uri)
+
+        for element in elements:
+            pair: list[int] = []
+            for state, _ in _STATE_NAMES:
+                name = f"{RULE_PREFIX}{element.key} {state}"
+                if name not in kept:
+                    kept[name] = await work.create(
+                        client.async_create_rule(name, *wanted[name]), work.rule_ids
+                    )
+                pair.append(kept[name])
+            await work.place(pair)
+
+    return await _async_run(work, steps)

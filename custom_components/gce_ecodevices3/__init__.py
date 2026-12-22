@@ -109,21 +109,22 @@ def async_webhook_id(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) -> str:
 def _async_register_webhook(
     hass: HomeAssistant, entry: EcoDevices3ConfigEntry, coordinator: EcoDevices3Coordinator
 ) -> None:
-    """Let the device ask for a reading at once, with a push sent from a scenario.
+    """Let the device tell about a change at once, with a push sent from a scenario.
 
-    The call carries nothing: it only makes the integration read the device now
-    instead of at the next polling interval.
+    The states the call carries are shown immediately, then the device is read
+    now instead of at the next polling interval.
     """
     webhook_id = async_webhook_id(hass, entry)
 
     async def handle(hass: HomeAssistant, webhook_id: str, request: Request) -> None:  # noqa: ARG001
-        """Read the device now; calls coming too close together are grouped."""
+        """Show what the call says, then read the device; close readings are grouped."""
         _LOGGER.debug(
             "Webhook called by %s: %s with %s",
             request.remote,
             request.method,
             dict(request.query) or "no parameter",
         )
+        coordinator.async_apply_push(request.query)
         await coordinator.async_request_refresh()
 
     webhook.async_register(

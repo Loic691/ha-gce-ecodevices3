@@ -26,6 +26,10 @@ from .ha_common import X8R_PATH, ed3_payload, mock_entry, patch_system_info, pay
 
 APPLY = "custom_components.gce_ecodevices3.config_flow.async_apply"
 REMOVE = "custom_components.gce_ecodevices3.config_flow.async_remove"
+SNAPSHOT = "custom_components.gce_ecodevices3.config_flow.async_snapshot"
+MISSING = "custom_components.gce_ecodevices3.config_flow.async_missing"
+RESTORE = "custom_components.gce_ecodevices3.config_flow.async_restore"
+NOTED = {"scenes": [[1, "Watering", [2], True]], "rules": [[2, "Rule", [3], [1, 4], True]]}
 CHOICE = {
     "push_id": 1179649,
     "relays": ["1", "2"],
@@ -72,7 +76,7 @@ async def start(
         result = await hass.config_entries.options.async_init(entry.entry_id)
         if menu:
             # The pushes are read as soon as this choice is made.
-            assert result["menu_options"] == ["push", "remove"]
+            assert menu in result["menu_options"]
             result = await hass.config_entries.options.async_configure(
                 result["flow_id"], {"next_step_id": menu}
             )
@@ -120,10 +124,18 @@ async def test_empty_push_and_elements(hass: HomeAssistant) -> None:
         "scenes": "1",
     }
 
-    with patch(APPLY, AsyncMock(return_value=Created((7,), (8, 9)))) as applied:
+    with (
+        patch(SNAPSHOT, AsyncMock(return_value=NOTED)),
+        patch(APPLY, AsyncMock(return_value=Created((7,), (8, 9)))) as applied,
+    ):
         result = await submit(hass, result, {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {**CHOICE, "created_scenes": [7], "created_rules": [8, 9]}
+    assert entry.options == {
+        **CHOICE,
+        "created_scenes": [7],
+        "created_rules": [8, 9],
+        "snapshot": NOTED,
+    }
     sent = applied.call_args.kwargs
     assert (sent["push_id"], sent["address"], sent["port"]) == (1179649, "192.0.2.20", 8123)
     assert sent["webhook_path"] == f"/api/webhook/{entry.data[CONF_WEBHOOK_ID]}"
@@ -272,22 +284,42 @@ async def confirm(hass: HomeAssistant, options: dict[str, Any] | None = None) ->
     return entry, await submit(hass, result, {"relays": ["1"]})
 
 
+@pytest.fixture
+def noted() -> Any:
+    """Note fixed scenes and rules instead of reading the device."""
+    with patch(SNAPSHOT, AsyncMock(return_value=NOTED)) as snapshot:
+        yield snapshot
+
+
+@pytest.mark.usefixtures("noted")
 async def test_new_choice_replaces_the_previous_one(hass: HomeAssistant) -> None:
-    """What was created before is given to be removed."""
+    """What was created before is given, and the scenes of the user are noted first."""
     entry, result = await confirm(hass, SET)
-    with patch(APPLY, AsyncMock(return_value=Created((10,), (11, 12)))) as applied:
+    seen: list[Any] = []
+
+    async def applied(*_: Any, **kwargs: Any) -> Created:
+        seen.append((kwargs["previous"], kwargs["snapshot"], entry.options.get("snapshot")))
+        return Created((10,), (11, 12))
+
+    with patch(APPLY, applied):
         result = await submit(hass, result, {})
 
-    assert applied.call_args.kwargs["previous"] == Created((7,), (8, 9))
+    # The note is saved before the first change is sent.
+    assert seen == [(Created((7,), (8, 9)), NOTED, NOTED)]
     assert (entry.options["created_scenes"], entry.options["created_rules"]) == ([10], [11, 12])
     assert entry.options["relays"] == ["1"]
+    assert entry.options["snapshot"] == NOTED
 
 
+@pytest.mark.usefixtures("noted")
 @pytest.mark.parametrize(
     ("left", "options"),
     [
-        (Created(), {}),
-        (Created((), (11,)), {**SET, "created_scenes": [], "created_rules": [11]}),
+        (Created(), {"snapshot": NOTED}),
+        (
+            Created((), (11,)),
+            {**SET, "created_scenes": [], "created_rules": [11], "snapshot": NOTED},
+        ),
     ],
 )
 async def test_device_refuses(hass: HomeAssistant, left: Created, options: dict[str, Any]) -> None:
@@ -301,6 +333,19 @@ async def test_device_refuses(hass: HomeAssistant, left: Created, options: dict[
     assert entry.options == options
 
 
+async def test_device_cannot_be_noted(hass: HomeAssistant) -> None:
+    """Nothing is sent when the scenes of the user cannot be read first."""
+    entry, result = await confirm(hass, SET)
+    error = PushSetupError("cannot_connect", Created((7,), (8, 9)))
+    with patch(SNAPSHOT, AsyncMock(side_effect=error)), patch(APPLY, AsyncMock()) as applied:
+        result = await submit(hass, result, {})
+
+    assert result["reason"] == "cannot_connect"
+    applied.assert_not_called()
+    assert entry.options == SET
+
+
+@pytest.mark.usefixtures("noted")
 async def test_remove(hass: HomeAssistant) -> None:
     """Removing forgets the choice once the device is cleaned."""
     entry, result = await start(hass, options=SET, menu="remove")
@@ -311,10 +356,11 @@ async def test_remove(hass: HomeAssistant) -> None:
         result = await submit(hass, result, {})
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert removed.call_args.args[1] == Created((7,), (8, 9))
+    assert removed.call_args.args[1:] == (Created((7,), (8, 9)), NOTED)
     assert entry.options == {}
 
 
+@pytest.mark.usefixtures("noted")
 async def test_remove_fails(hass: HomeAssistant) -> None:
     """A removal that fails keeps what was created in memory."""
     entry, result = await start(hass, options=SET, menu="remove")
@@ -324,4 +370,39 @@ async def test_remove_fails(hass: HomeAssistant) -> None:
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "cannot_connect"
-    assert entry.options == SET
+    assert entry.options == {**SET, "snapshot": NOTED}
+
+
+async def test_restore(hass: HomeAssistant) -> None:
+    """What the device lost is counted, then created again and noted anew."""
+    again = {"scenes": [[5, "Watering", [6], True]], "rules": []}
+    with patch(MISSING, AsyncMock(return_value=(1, 2))):
+        entry, result = await start(hass, options={"snapshot": NOTED}, menu="restore")
+    assert result["step_id"] == "restore"
+    assert result["description_placeholders"] == {"rules": "2", "scenes": "1"}
+
+    with (
+        patch(RESTORE, AsyncMock()) as restored,
+        patch(SNAPSHOT, AsyncMock(return_value=again)),
+    ):
+        result = await submit(hass, result, {})
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert restored.call_args.args[1] == NOTED
+    assert entry.options == {"snapshot": again}
+
+
+async def test_nothing_to_restore(hass: HomeAssistant) -> None:
+    """With everything still on the device, there is nothing to do."""
+    with patch(MISSING, AsyncMock(return_value=(0, 0))):
+        _, result = await start(hass, options={"snapshot": NOTED}, menu="restore")
+
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "nothing_missing")
+
+
+async def test_restore_fails(hass: HomeAssistant) -> None:
+    """A device that does not answer ends the flow."""
+    with patch(MISSING, AsyncMock(side_effect=PushSetupError("cannot_connect"))):
+        _, result = await start(hass, options={"snapshot": NOTED}, menu="restore")
+
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "cannot_connect")

@@ -42,6 +42,7 @@ Picture and product information: [GCE Electronics](https://www.gce-electronics.c
 - The firmware of the EcoDevices 3 has several known bugs, and fixes are slow to come: the counter history bug described under [Troubleshooting](#-troubleshooting) was reported to GCE in July 2026 and is still present in firmware 1.4.0. The integration works around the ones it knows about; they are listed under [Known Limitations](#-known-limitations) and Troubleshooting.
 - This work depends entirely on the HTTP API of the device, which is not a modern one and does not follow the usual REST and JSON conventions: no HTTPS, the key passed in the URL, a `202` status on plain reads, values sent as text, padded with spaces or mixed with their unit, and a documentation that does not always match what the device answers. What the integration reports can only be as reliable as that API.
 - The API has inconsistencies of its own (for example, the unit codes it returns for the tariffs are not the ones of its documentation), and the MQTT client of the device cannot be relied on today as an alternative: it publishes on a fixed cycle, about every 27 seconds on the test device, and not when a value changes, which is too slow for power readings and relay states. This is why the integration polls the HTTP API.
+- The API has no version number, and the units of its values are not given as a separate, structured field of the JSON. Units have already changed from one firmware to the next, notably between 1.3 and 1.4 (as observed by the author; not checked again for this integration). A firmware update can therefore bring a regression in the values reported here, for as long as GCE does not version its API.
 - Historic teleinformation mode is implemented from the documentation only; it has not been tested on a real meter.
 - Written against the Home Assistant integration quality scale, up to Platinum, as a specification. A custom integration cannot receive an official badge.
 - Bug reports and pull requests are welcome in the [issue tracker](https://github.com/Loic691/ha-gce-ecodevices3/issues).
@@ -99,14 +100,25 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 | Scenes named `Home Assistant` | One scene for six relays or inputs |
 | Rules named `HA …` | Two for each relay or input, one for on and one for off (see the limits below) |
 
-The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, for example because it is too long, nothing is left behind. When the device refuses a step, what had just been created is removed again and the push is put back. The routes used to write scenes and rules are not in the API documentation of the manufacturer.
+The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, for example because it is too long, the push is put back as it was.
+
+**The device is written to with care.** Its scenario engine does not take a burst of changes well, so the integration:
+
+- sends one change at a time, then waits and reads the device again: allow a few seconds for each line ticked;
+- only sends what is needed: adding an input creates its two rules and deletes nothing;
+- takes a rule out of its scene before deleting it, so that a scene never names a rule that is gone;
+- notes your own scenes and rules before the first change and compares them after each one. At the first difference it **stops at once** and says so; nothing more is written. When a step is refused or the device stops answering, it stops as well and keeps what it had created in memory: open **Configure** again to finish or to remove it;
+- keeps that note in Home Assistant. If the device ever loses scenes or rules, **Configure → Create again what the EcoDevices 3 lost** creates them again with the same names and content (icon, sequential mode and a rule turned off are not noted).
+
+**Save the configuration of the EcoDevices 3 from its web interface before the first use.** The routes used to write scenes and rules are not in the API documentation of the manufacturer.
 
 **Turning off the periodic reading.** Once the push is in use, the reading every 5 seconds can be turned off: **Settings → Devices & services → GCE EcoDevices 3 → ⋮ → System options → Enable polling for changes**. This is a standard setting of Home Assistant. Think before doing so: a push is only sent for the relays and inputs you ticked, so powers, counters, teleinformation and water are then only refreshed when one of them changes, and a push lost on the network is never caught up.
 
 **Limits of the scenario engine** (firmware 1.4.0). The scenario engine of the EcoDevices 3 is very limited:
 
 - A rule cannot be triggered by the *change* of a state, only when a given state is reached. This is why the rules must be doubled, one for on and one for off, for each relay or input to follow.
-- No rule can be triggered by a label of the teleinformation (TIC): the editor only offers `Tension inst` and `Indice total` for the TIC, so a change of tariff period, for example, cannot send a push. Home Assistant sees it at the next reading.
+- No rule can be triggered by a label of the teleinformation (TIC), which is surprising for an energy manager: the editor only offers `Tension inst` and `Indice total` for the TIC, so a change of tariff period, for example, cannot send a push. Home Assistant sees it at the next reading.
+- For the same reason, the push set by the integration carries no label of the teleinformation: it only carries the state of the relays and inputs ticked.
 - A comparison is made between two sources: a fixed value cannot be entered.
 
 A single rule with several states joined by `OR` only reacts to the first one that turns on. Tested on a relay with firmware 1.4.0, with rules made by hand: Home Assistant saw the change in less than half a second. The webhook only answers calls from the local network and accepts `GET`, `POST` and `PUT`; the push is sent in plain HTTP. Calls closer than one second apart are grouped into one reading.
@@ -268,6 +280,7 @@ Entity names depend on the names set on your device.
 | Names are read when the entry is loaded | A relay, input or counter renamed on the device keeps its old name | Reload the entry |
 | No firmware update entity | GCE publishes no machine-readable list of versions | Check the GCE forum |
 | Counters set to m³ on the device are not read yet | A gas or water counter in m³ gets no sensor | Set the counter to litres on the EcoDevices 3, or open an issue |
+| The API is not versioned and does not give units as a structured field | A firmware update may change a unit without notice, as happened between 1.3 and 1.4 | Check the values after a firmware update, and open an issue if one looks wrong |
 | Three-phase installations and historic teleinformation are untested | Values may be missing | Open an issue with a diagnostic |
 
 ## 🔧 Troubleshooting
