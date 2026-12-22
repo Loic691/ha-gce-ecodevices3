@@ -30,6 +30,7 @@ from .ha_common import (
     MAC,
     TIC_CONFIG_PATH,
     TIC_PATH,
+    X8R_PATH,
     ed3_payload,
     found,
     mock_entry,
@@ -48,6 +49,10 @@ TORE_ARRAYS = (
     "cosphi",
     "conso",
 )
+
+
+# Relays of the device and of its extension, created by the switch platform.
+SWITCHES = 2 + 8
 
 
 async def setup(
@@ -86,8 +91,8 @@ async def refresh(
 
 
 async def test_single_device(hass: HomeAssistant) -> None:
-    """Every entity belongs to one device described from what the device says."""
-    entry = await setup(hass)
+    """Sensors belong to one device described from what the device says."""
+    entry = await setup(hass, routes={X8R_PATH: []})
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert len(devices) == 1
     device = devices[0]
@@ -101,7 +106,7 @@ async def test_single_device(hass: HomeAssistant) -> None:
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     # 6 for the device, 4 per clamp input, 22 teleinformation labels, 21 counters
-    assert len(entities) == 6 + 8 * 4 + 22 + 21
+    assert len(entities) == 6 + 8 * 4 + 22 + 21 + 2
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -322,7 +327,10 @@ async def test_device_without_tic(hass: HomeAssistant) -> None:
     entry = await setup(hass, routes={TIC_CONFIG_PATH: [], TIC_PATH: AssertionError("not asked")})
     registry = er.async_get(hass)
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
-    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 3 + 8 * 4 + 21
+    assert (
+        len(er.async_entries_for_config_entry(registry, entry.entry_id))
+        == 3 + 8 * 4 + 21 + SWITCHES
+    )
 
 
 async def test_historic_mode_tic(hass: HomeAssistant) -> None:
@@ -410,7 +418,10 @@ async def test_device_without_counters(hass: HomeAssistant) -> None:
     """A device reporting no counter is never asked for their state."""
     entry = await setup(hass, routes={LOGGERS_PATH: [], LOGGER_STATES: AssertionError("not asked")})
     registry = er.async_get(hass)
-    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 6 + 8 * 4 + 22
+    assert (
+        len(er.async_entries_for_config_entry(registry, entry.entry_id))
+        == 6 + 8 * 4 + 22 + SWITCHES
+    )
 
 
 async def test_diagnostic_sensors(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
@@ -418,7 +429,7 @@ async def test_diagnostic_sensors(hass: HomeAssistant, freezer: FrozenDateTimeFa
     await setup(hass)
     expected = {
         "error_status": "0x0000",
-        "tic_mode": "STANDARD OK",
+        "tic_mode": "standard",
         "tic_error_status": "0x0000",
         "tic_corrupted_frames": "919727",
     }
@@ -433,7 +444,18 @@ async def test_diagnostic_sensors(hass: HomeAssistant, freezer: FrozenDateTimeFa
 
     config = payload_of(TIC_CONFIG_PATH)
     config[0]["nbFrameCorrupted"] = 919730
+    config[0]["mode"] = "HISTORIQUE OK"
     await refresh(hass, freezer, routes={TIC_CONFIG_PATH: config}, delay=LOGGERS_INTERVAL)
+    mode = hass.states.get(entity_id(hass, "tic_mode"))
+    assert mode is not None
+    assert mode.state == "historic"
+    assert mode.attributes["options"] == ["standard", "historic"]
+
+    config[0]["mode"] = "NO SIGNAL"
+    await refresh(hass, freezer, routes={TIC_CONFIG_PATH: config}, delay=LOGGERS_INTERVAL)
+    mode = hass.states.get(entity_id(hass, "tic_mode"))
+    assert mode is not None
+    assert mode.state == STATE_UNKNOWN
     state = hass.states.get(entity_id(hass, "tic_corrupted_frames"))
     assert state is not None
     assert state.state == "919730"

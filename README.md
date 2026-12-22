@@ -1,0 +1,249 @@
+# GCE EcoDevices 3 Integration for Home Assistant
+
+[![Tests](https://github.com/Loic691/ha-gce-ecodevices3/actions/workflows/tests.yml/badge.svg)](https://github.com/Loic691/ha-gce-ecodevices3/actions/workflows/tests.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Home Assistant](https://img.shields.io/badge/Home_Assistant-2026.12+-41BDF5.svg?logo=home-assistant)](https://www.home-assistant.io/)
+
+**Local, cloud-free** Home Assistant integration for the GCE Electronics EcoDevices 3 energy monitor: clamp inputs, Linky teleinformation, counters, relays and X-8R extensions, straight from the device's own API.
+
+Product information and pictures: [GCE Electronics](https://www.gce-electronics.com).
+
+---
+
+> [!NOTE]
+> ## One device, set up from the interface
+> The integration creates **one** Home Assistant device per EcoDevices 3 (plus one per X-8R extension), names everything from what is configured on the device, and needs no YAML.
+
+> [!WARNING]
+> ## Relays switch real loads
+> Relays of the EcoDevices 3 and of its X-8R extensions appear as switches. Check what is wired to a relay before using it in an automation.
+
+---
+
+## ⚠ Project Status
+
+- Developed and tested against firmware **1.4.0** (web interface 1.4.1) on a single-phase installation with a Linky meter in standard mode.
+- Historic teleinformation mode is implemented from the documentation only; it has not been tested on a real meter.
+- Written against the Home Assistant integration quality scale, up to Platinum, as a specification. A custom integration cannot receive an official badge.
+- Bug reports and pull requests are welcome in the [issue tracker](https://github.com/Loic691/ha-gce-ecodevices3/issues).
+
+## ✨ Key Features
+
+### 🔌 Clamp inputs
+
+For each of the 8 clamp inputs: power and current, plus apparent power and power factor (disabled by default). Mains voltage and global power factor are reported for the device.
+
+### ⚡ Linky teleinformation
+
+| Data | Labels | Default |
+|---|---|---|
+| Total consumption | `EAST` | Enabled |
+| Supplier indexes 1 to 10 | `EASF01` … `EASF10` | Enabled when not 0 |
+| Total injection | `EAIT` | Enabled when not 0 |
+| Apparent power, drawn and injected | `SINSTS`, `SINSTI` | Enabled |
+| Current, voltage, current tariff | `IRMS1`, `URMS1`, `LTARF` | Enabled |
+| Distributor indexes | `EASD01` … `EASD04` | Disabled |
+| Subscribed power | `PREF` | Disabled |
+| Historic mode indexes and measurements | `BASE`, `HCHC`, `HCHP`, `PAPP`, `IINST`, `PTEC` … | Enabled when not 0 |
+
+### 📊 Counters
+
+Every counter of the device becomes an ever-increasing index, usable in the Energy dashboard: energy in kWh, or volume in litres for a water meter on a pulse input. Counters that only repeat the teleinformation, and counters still at 0, are disabled by default.
+
+### 🎚 Relays and X-8R extensions
+
+One switch per relay. Each X-8R extension is a separate device, shown as connected through the EcoDevices 3. After a command the device is read again, so the switch shows the real state.
+
+Extensions are detected automatically when the integration is loaded: nothing has to be entered. An X-8R plugged in **afterwards** is not picked up while running. To make it appear, reload the integration (**Settings → Devices & services → GCE EcoDevices 3 → Reload**) or restart Home Assistant.
+
+### 🩺 Diagnostics
+
+Error status of the device and of the teleinformation input, teleinformation mode (**Standard** or **Historic**), and number of corrupted teleinformation frames.
+
+### 🌍 Languages
+
+English and French.
+
+## 📦 Installation
+
+### Via the Home Assistant store (recommended)
+
+1. Open the store in Home Assistant and add this repository as a custom repository, category **Integration**:
+   `https://github.com/Loic691/ha-gce-ecodevices3`
+2. Install **GCE EcoDevices 3**.
+3. Restart Home Assistant if asked to.
+
+### Manual installation
+
+1. Copy the `custom_components/gce_ecodevices3` folder of this repository into the `custom_components` folder of your Home Assistant configuration. The result must be `config/custom_components/gce_ecodevices3/manifest.json`, not one folder deeper.
+2. Restart Home Assistant.
+
+### Removal
+
+1. In **Settings → Devices & services**, open **GCE EcoDevices 3** and delete the entry.
+2. Remove the integration from the store, or delete the `custom_components/gce_ecodevices3` folder.
+3. Restart Home Assistant.
+
+## ⚙ Configuration
+
+### On the EcoDevices 3
+
+Create an API key in the web interface of the device. This key is the only thing you need to type in Home Assistant.
+
+### In Home Assistant
+
+1. Go to **Settings → Devices & services → Add integration** and choose **GCE EcoDevices 3**.
+2. The integration searches the network. Pick your device from the list, or choose manual entry and give its address and port.
+3. Enter the API key.
+
+If Home Assistant has already seen the device, a **Discovered** card is offered and only asks for the API key.
+
+### A fixed IP address is not required
+
+The device is identified by its **MAC address**, not by its IP address. It works the same with DHCP or with a fixed address:
+
+- when the device stops answering, the integration searches the network for it (at most every 5 minutes, and when the entry is loaded) and updates the address by itself;
+- when Home Assistant sees the device at a new address, the entry is updated as well.
+
+### About automatic discovery
+
+The EcoDevices 3 does not announce itself with the standard mDNS or SSDP protocols. It only answers a non-standard search protocol (UDP port 30303) that comes with its network chip. Consequences:
+
+- searching from **Add integration** works in every case, as long as Home Assistant and the device are on the same network segment;
+- the automatic **Discovered** card relies on Home Assistant's own network watch, which only notices devices that have a name on your network. That is usually the case for a device using DHCP, and usually not for a device with a fixed address set on the device itself.
+
+Automatic discovery works, but it is **not guaranteed**.
+
+## 🔒 Security & Privacy
+
+- Everything is local: Home Assistant talks to the device over your network, nothing goes to a cloud.
+- The API key is stored by Home Assistant in the config entry. It is never written to the logs.
+- The device API is plain HTTP and takes the key as a URL parameter. Keep the device on a network you trust.
+
+## 📖 Usage
+
+- Add the counters and the teleinformation indexes to the **Energy** dashboard.
+- Enable the sensors that are disabled by default from the device page, under the entities shown as disabled.
+- Sensors report *unknown* rather than 0 when the device does not send a value; an energy index is never reported as 0, so long-term statistics are not reset.
+
+## 🔄 How It Works (Data Update)
+
+| Data | Read every | Notes |
+|---|---|---|
+| Clamp inputs, voltage, relays, teleinformation frame | 5 seconds | One request per object |
+| Counters, teleinformation status | 30 seconds | They change slowly |
+| List of counters and extensions | When the entry is loaded | Reload the entry after adding an extension |
+
+The interval is fixed. To choose your own, use the standard Home Assistant method: turn off polling in the system options of the integration entry, then call the `homeassistant.update_entity` action from an automation:
+
+```yaml
+automation:
+  - alias: "EcoDevices 3: read every 30 seconds"
+    triggers:
+      - trigger: time_pattern
+        seconds: "/30"
+    actions:
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.ecodevices3_voltage
+```
+
+Updating one entity refreshes all the entities of the device.
+
+## 💡 Use Cases & Examples
+
+### Notify when a circuit draws too much
+
+```yaml
+automation:
+  - alias: "Oven left on"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.ecodevices3_oven_power
+        above: 1500
+        for: "02:00:00"
+    actions:
+      - action: notify.notify
+        data:
+          message: "The oven has been drawing power for two hours."
+```
+
+### Switch a relay on off-peak hours
+
+```yaml
+automation:
+  - alias: "Water heater on off-peak hours"
+    triggers:
+      - trigger: state
+        entity_id: sensor.ecodevices3_tic_current_tariff
+    actions:
+      - action: >-
+          {{ 'switch.turn_on' if 'CREUSE' in trigger.to_state.state else 'switch.turn_off' }}
+        target:
+          entity_id: switch.ecodevices3_relay_1
+```
+
+Entity names depend on the names set on your device.
+
+## ⚠ Known Limitations
+
+| Limitation | Impact | Workaround |
+|---|---|---|
+| No push from the device | Values are at most 5 seconds old | None needed for energy monitoring |
+| No mDNS or SSDP | Automatic discovery is not guaranteed | Use **Add integration**, which searches the network |
+| Discovery uses UDP port 30303 on Home Assistant | The search fails while another program uses that port | Close the GCE scan tool if it runs on the same machine |
+| Extensions are read when the entry is loaded | A new X-8R does not appear by itself | Reload the entry |
+| No firmware update entity | GCE publishes no machine-readable list of versions | Check the GCE forum |
+| Three-phase installations and historic teleinformation are untested | Values may be missing | Open an issue with a diagnostic |
+
+## 🔧 Troubleshooting
+
+### Errors during setup
+
+| Error | Cause | Solution |
+|---|---|---|
+| Cannot connect | Wrong address or port, device off, other network | Check that the web interface opens from the same network |
+| Invalid API key | Key mistyped or deleted on the device | Create a new key on the device |
+| Not the expected device | Another device answers at that address | Use **Reconfigure** and search again |
+
+### The device changed address
+
+Nothing to do in most cases: the integration finds it again. Otherwise open the entry and choose **Reconfigure**.
+
+### Firmware update and recovery mode
+
+This is user experience with firmware 1.4.0, not an official GCE procedure.
+
+- A firmware update is not trivial: two files must be downloaded and uploaded, the firmware (`.bin`) and the web interface package.
+- After an update the web interface often shows blank pages.
+- To recover, hold the **recovery** button on the front panel while powering the device on.
+- In recovery mode the device takes an address **from DHCP**, even when a fixed address is set in its configuration, and serves a recovery page from which the firmware files can be uploaded.
+- Once the device is back, the integration finds it at its address again by itself.
+
+### Debug logging
+
+```yaml
+logger:
+  logs:
+    custom_components.gce_ecodevices3: debug
+```
+
+## 🤝 Contributing
+
+Issues and pull requests are welcome. The test suite runs without a device:
+
+```bash
+python -m pytest --cov
+ruff check .
+mypy
+```
+
+Tests must keep passing with strict typing and full coverage of the integration.
+
+## 📄 License
+
+This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
+
+## ⚠ Disclaimer
+
+**This integration is not affiliated with, endorsed by, or supported by GCE Electronics.** EcoDevices and X-8R are products of GCE Electronics. Use at your own risk.

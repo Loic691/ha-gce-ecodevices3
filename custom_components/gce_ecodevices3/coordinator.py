@@ -10,6 +10,7 @@ from typing import override
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -18,8 +19,16 @@ from .api import (
     EcoDevices3ConnectionError,
     EcoDevices3ResponseError,
 )
-from .const import DOMAIN
-from .models import Ed3Data, LoggerConfig, LoggerState, SystemInfo, TicConfig, TicData
+from .const import DEFAULT_NAME, DOMAIN, MANUFACTURER, MODEL
+from .models import (
+    Ed3Data,
+    LoggerConfig,
+    LoggerState,
+    SystemInfo,
+    TicConfig,
+    TicData,
+    X8RExtension,
+)
 from .scan import async_update_address
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,6 +54,8 @@ class EcoDevices3Data:
     """Last teleinformation frame, ``None`` when the device has no such input."""
     tic_config: TicConfig | None
     """Status of the teleinformation input, ``None`` when the device has no such input."""
+    x8r: tuple[X8RExtension, ...]
+    """X-8R relay extensions, empty when the device has none."""
     logger_states: dict[int, LoggerState]
     """State of the counters, keyed by counter identifier."""
 
@@ -72,6 +83,19 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         )
         self.client = client
         self.system_info = system_info
+        mac = format_mac(system_info.mac)
+        self.device_info = DeviceInfo(
+            identifiers={(DOMAIN, mac)},
+            connections={(CONNECTION_NETWORK_MAC, mac)},
+            name=system_info.host_name or DEFAULT_NAME,
+            manufacturer=MANUFACTURER,
+            model=MODEL,
+            sw_version=system_info.firmware_version,
+            configuration_url=client.base_url,
+        )
+        """Description of the EcoDevices 3 itself."""
+        self.device_id: str | None = None
+        """Registry identifier of the EcoDevices 3, set when the entry is loaded."""
         self._next_search = 0.0
         self.loggers: tuple[LoggerConfig, ...] = ()
         """Configuration of the counters, read when the entry is loaded."""
@@ -79,6 +103,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self._tic_config: TicConfig | None = None
         self._logger_states: dict[int, LoggerState] = {}
         self._next_slow = 0.0
+        self._has_x8r: bool | None = None
 
     @override
     async def _async_update_data(self) -> EcoDevices3Data:
@@ -96,6 +121,10 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
                 self._next_slow = now + LOGGERS_INTERVAL.total_seconds()
             ed3 = await self.client.async_get_ed3()
             tic = await self.client.async_get_tic() if self._tic_config else None
+            x8r = await self.client.async_get_x8r() if self._has_x8r is not False else ()
+            if self._has_x8r is None:
+                # Extensions are not added while running: a device without one is not asked again.
+                self._has_x8r = bool(x8r)
         except EcoDevices3AuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -108,7 +137,11 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
                 translation_domain=DOMAIN, translation_key="invalid_response"
             ) from err
         return EcoDevices3Data(
-            ed3=ed3, tic=tic, tic_config=self._tic_config, logger_states=self._logger_states
+            ed3=ed3,
+            tic=tic,
+            tic_config=self._tic_config,
+            x8r=x8r,
+            logger_states=self._logger_states,
         )
 
     async def _async_look_for_device(self) -> None:

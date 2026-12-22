@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
 
@@ -19,7 +20,7 @@ from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator
 from .models import SystemInfo
 from .scan import async_update_address
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.SWITCH]
 
 
 class _WrongDeviceError(Exception):
@@ -70,6 +71,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) 
     coordinator = EcoDevices3Coordinator(hass, entry, client, system_info)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    # Registered before the platforms: extensions refer to it as the device they go through.
+    coordinator.device_id = (
+        dr.async_get(hass)
+        .async_get_or_create_from_info(
+            config_entry_id=entry.entry_id, device_info=coordinator.device_info
+        )
+        .id
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
 

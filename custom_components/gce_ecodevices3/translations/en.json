@@ -113,7 +113,11 @@
         "name": "TIC injected apparent power"
       },
       "tic_mode": {
-        "name": "TIC mode"
+        "name": "TIC mode",
+        "state": {
+          "standard": "Standard",
+          "historic": "Historic"
+        }
       },
       "tic_subscribed_current": {
         "name": "TIC subscribed current"
@@ -148,11 +152,19 @@
       "tore_power_factor": {
         "name": "{name} power factor"
       }
+    },
+    "switch": {
+      "relay": {
+        "name": "{name}"
+      }
     }
   },
   "exceptions": {
     "cannot_connect": {
       "message": "Cannot reach the EcoDevices 3."
+    },
+    "command_failed": {
+      "message": "The EcoDevices 3 did not accept the relay command."
     },
     "invalid_auth": {
       "message": "The EcoDevices 3 refused the API key."

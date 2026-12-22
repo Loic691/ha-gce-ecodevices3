@@ -56,6 +56,19 @@ def _tic_config[T](data: EcoDevices3Data, getter: Callable[[TicConfig], T]) -> T
     return None if data.tic_config is None else getter(data.tic_config)
 
 
+def _tic_mode(config: TicConfig) -> str | None:
+    """Tell whether the meter talks in standard or historic mode.
+
+    The device sends a text such as ``STANDARD OK``; anything else is unknown.
+    """
+    mode = (config.mode or "").upper()
+    if "STANDARD" in mode:
+        return "standard"
+    if "HISTORI" in mode:
+        return "historic"
+    return None
+
+
 DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
     DeviceSensorDescription(
         key="voltage",
@@ -83,9 +96,11 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
     DeviceSensorDescription(
         key="tic_mode",
         translation_key="tic_mode",
+        device_class=SensorDeviceClass.ENUM,
+        options=["standard", "historic"],
         entity_category=EntityCategory.DIAGNOSTIC,
         needs_tic=True,
-        value_fn=lambda data: _tic_config(data, lambda config: config.mode),
+        value_fn=lambda data: _tic_config(data, _tic_mode),
     ),
     DeviceSensorDescription(
         key="tic_error_status",

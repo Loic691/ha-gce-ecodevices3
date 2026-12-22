@@ -113,7 +113,11 @@
         "name": "TIC puissance apparente injectée"
       },
       "tic_mode": {
-        "name": "TIC mode"
+        "name": "TIC mode",
+        "state": {
+          "standard": "Standard",
+          "historic": "Historique"
+        }
       },
       "tic_subscribed_current": {
         "name": "TIC intensité souscrite"
@@ -148,11 +152,19 @@
       "tore_power_factor": {
         "name": "Facteur de puissance {name}"
       }
+    },
+    "switch": {
+      "relay": {
+        "name": "{name}"
+      }
     }
   },
   "exceptions": {
     "cannot_connect": {
       "message": "Impossible de joindre l'EcoDevices 3."
+    },
+    "command_failed": {
+      "message": "L'EcoDevices 3 n'a pas accepté la commande du relais."
     },
     "invalid_auth": {
       "message": "L'EcoDevices 3 a refusé la clé API."

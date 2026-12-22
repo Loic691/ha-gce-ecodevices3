@@ -39,6 +39,7 @@ TIC_PATH = "/api/object/tic/0"
 TIC_CONFIG_PATH = "/api/object/tic"
 LOGGERS_PATH = "/api/object/core_logger"
 LOGGER_STATES = (LOGGERS_PATH, "filter_state")
+X8R_PATH = "/api/ebx/x8r"
 
 _FIXTURES: dict[str | tuple[str, str], str] = {
     ED3_PATH: "ed3.json",
@@ -46,6 +47,7 @@ _FIXTURES: dict[str | tuple[str, str], str] = {
     TIC_CONFIG_PATH: "tic_config.json",
     LOGGERS_PATH: "loggers_config.json",
     LOGGER_STATES: "loggers_state.json",
+    X8R_PATH: "x8r.json",
 }
 
 
@@ -72,6 +74,7 @@ def patch_system_info(
     ``result`` is what every client answers when asked for the device identity,
     ``ed3`` the raw answer (or the failure) of the main device object, ``routes``
     the raw answer (or the failure) of any other route; captures are the default.
+    Relay commands are accepted and listed in ``commands`` of the returned mock.
     """
     outcome = system_info() if result is None else result
     answers: dict[str | tuple[str, str], Any] = {route: payload_of(route) for route in _FIXTURES}
@@ -82,6 +85,9 @@ def patch_system_info(
     async def request(
         _client: Any, path: str, params: Mapping[str, str] | None = None, **_kwargs: Any
     ) -> Any:
+        if "/SetO" in path and path not in answers:
+            mock.commands.append(path)
+            return None
         option = (params or {}).get("option", "")
         answer = answers[(path, option)] if (path, option) in answers else answers[path]
         if isinstance(answer, Exception):
@@ -95,6 +101,7 @@ def patch_system_info(
             new_callable=AsyncMock,
         ) as mock,
     ):
+        mock.commands = []
         if isinstance(outcome, Exception):
             mock.side_effect = outcome
         else:

@@ -111,8 +111,11 @@ def discovered(request: pytest.FixtureRequest) -> Iterator[list[DiscoveredDevice
     if request.module.__name__.rpartition(".")[2] in _REAL_NETWORK_TESTS:
         yield devices
         return
-    with patch(
-        "custom_components.gce_ecodevices3.discovery.async_discover",
-        AsyncMock(side_effect=lambda *_args, **_kwargs: list(devices)),
+    with (
+        patch(
+            "custom_components.gce_ecodevices3.discovery.async_discover",
+            AsyncMock(side_effect=lambda *_args, **_kwargs: list(devices)),
+        ),
+        patch("custom_components.gce_ecodevices3.config_flow.DHCP_RETRY_DELAY", 0),
     ):
         yield devices

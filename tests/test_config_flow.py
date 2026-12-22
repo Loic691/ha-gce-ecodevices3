@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
 from homeassistant.const import CONF_API_KEY, CONF_DEVICE, CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
@@ -371,3 +373,24 @@ async def test_dhcp_flow_updates_known_device(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert entry.data[CONF_HOST] == "192.0.2.77"
+
+
+async def test_dhcp_flow_asks_again(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice]
+) -> None:
+    """A device that does not answer at once is asked again before giving up."""
+    waits = 0
+
+    async def wait(_delay: float) -> None:
+        nonlocal waits
+        waits += 1
+        if waits == 2:
+            discovered.append(found())
+
+    with patch("custom_components.gce_ecodevices3.config_flow.asyncio.sleep", wait):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP
+        )
+    assert waits == 2
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "discovered"

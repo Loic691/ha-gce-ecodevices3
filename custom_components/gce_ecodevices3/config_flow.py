@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from typing import Any, override
 
@@ -24,6 +25,10 @@ from .const import DEFAULT_NAME, DOMAIN
 from .discovery import DiscoveredDevice
 from .models import SystemInfo
 from .scan import async_scan
+
+# A device that just joined the network may not answer yet: it is asked several times.
+DHCP_ATTEMPTS = 4
+DHCP_RETRY_DELAY = 5.0
 
 STEP_CONNECTION_SCHEMA = probatio.Schema(
     {
@@ -129,9 +134,12 @@ class EcoDevices3ConfigFlow(ConfigFlow, domain=DOMAIN):
         mac = format_mac(discovery_info.macaddress)
         await self.async_set_unique_id(mac)
         self._abort_if_unique_id_configured(updates={CONF_HOST: discovery_info.ip})
-        for device in await async_scan(self.hass, [discovery_info.ip]):
-            if device.mac == mac:
-                return await self._async_start_discovered(device)
+        for attempt in range(DHCP_ATTEMPTS):
+            if attempt:
+                await asyncio.sleep(DHCP_RETRY_DELAY)
+            for device in await async_scan(self.hass, [discovery_info.ip]):
+                if device.mac == mac:
+                    return await self._async_start_discovered(device)
         return self.async_abort(reason="not_ecodevices3")
 
     async def _async_start_discovered(self, device: DiscoveredDevice) -> ConfigFlowResult:
