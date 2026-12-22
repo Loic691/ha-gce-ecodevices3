@@ -57,12 +57,18 @@ DEFAULT_PUSH_PORT: Final = 80
 # How the device writes a state in the call of a push.
 _STATES: Final = {"ON": True, "OFF": False}
 
+# Name of the list of states in the call of the push.
+STATES_KEY: Final = "s"
+# Longest request the device keeps for a push; one character more is refused (firmware 1.4.0).
+MAX_REQUEST: Final = 255
+
 # Seconds left to the device after each change, before it is read again.
 WRITE_PAUSE = 1.0
 
 REASON_OTHERS_CHANGED: Final = "others_changed"
 REASON_PUSH_GONE: Final = "push_gone"
 REASON_REFUSED: Final = "refused"
+REASON_TOO_LONG: Final = "too_long"
 REASON_CANNOT_CONNECT: Final = "cannot_connect"
 
 
@@ -150,9 +156,18 @@ def x8r_key(index: int, number: int | str) -> str:
     return f"x{index}r{number}"
 
 
-def pushed_states(query: Mapping[str, str]) -> dict[str, bool]:
-    """Return the states a call of the push carries; anything else is left out."""
-    return {key: _STATES[value.upper()] for key, value in query.items() if value.upper() in _STATES}
+def pushed_states(query: Mapping[str, str], keys: Sequence[str] = ()) -> dict[str, bool]:
+    """Return the states a call of the push carries; anything else is left out.
+
+    The push set here gives the states in one list, in the order of ``keys``.
+    A push made by hand may name each state instead.
+    """
+    named = dict(query)
+    listed = named.pop(STATES_KEY, "").split(",")
+    if len(listed) == len(keys):
+        # A list of another length is from another choice of lines: it says nothing sure.
+        named.update(zip(keys, listed, strict=True))
+    return {key: _STATES[value.upper()] for key, value in named.items() if value.upper() in _STATES}
 
 
 def scene_count(elements: int) -> int:
@@ -185,9 +200,25 @@ def elements_of(options: Mapping[str, Any], ed3_object_id: int | None) -> tuple[
 
 
 def push_uri(webhook_path: str, elements: Sequence[Element]) -> str:
-    """Return what the push calls: the webhook, with the state of every element."""
-    query = "&".join(f"{element.key}={scenario.variable(element.source)}" for element in elements)
-    return f"{webhook_path}?{query}" if query else webhook_path
+    """Return what the push calls: the webhook, with the state of every element.
+
+    The states are given in one list, without their names: the device refuses a
+    request longer than ``MAX_REQUEST`` and a name for each state would not fit.
+    """
+    states = ",".join(scenario.variable(element.source) for element in elements)
+    return f"{webhook_path}?{STATES_KEY}={states}" if states else webhook_path
+
+
+def max_elements(webhook_path: str, elements: Sequence[Element]) -> int:
+    """Return how many of the elements, taken in order, fit in the request of a push."""
+    return next(
+        (
+            count
+            for count in range(len(elements), 0, -1)
+            if len(push_uri(webhook_path, elements[:count])) <= MAX_REQUEST
+        ),
+        0,
+    )
 
 
 def _scene_line(scene: Scene) -> list[Any]:
@@ -421,7 +452,8 @@ async def _async_set_push(  # noqa: PLR0913 - one value per setting of the push
     moved = previous.before is not None and previous.before.push_id != push.object_id
     if moved:
         await work.put_back()
-    if work.before is None and (fresh or moved):
+    noted = work.before is None and (fresh or moved)
+    if noted:
         # A push already set by an earlier setup cannot be read as it was.
         work.before = PushBefore(
             push_id=push.object_id,
@@ -429,11 +461,18 @@ async def _async_set_push(  # noqa: PLR0913 - one value per setting of the push
             port=push.port or DEFAULT_PUSH_PORT,
             uri=await work.client.async_get_push_request(push.object_id) or "",
         )
-    await work.write(
-        work.client.async_set_push(push.object_id, address=address, port=port, uri=uri)
-    )
+    try:
+        await work.client.async_set_push(push.object_id, address=address, port=port, uri=uri)
+    except EcoDevices3ConnectionError:
+        raise
+    except EcoDevices3Error:
+        if noted:
+            # Refused: the push is as it was, there is nothing to put back.
+            work.before = None
+        raise
+    await work.settle()
     if await work.client.async_get_push_request(push.object_id) != uri:
-        # Too long for the device, most likely: it would call a wrong address.
+        # The device did not keep the request: it would call a wrong address.
         await work.put_back()
         raise PushSetupError(REASON_REFUSED)
 
@@ -457,6 +496,9 @@ async def async_apply(  # noqa: PLR0913 - one value per setting of the push
     work = _Work(client, previous, snapshot)
     target = scenario.push_send(push_id)
     uri = push_uri(webhook_path, elements)
+    if len(uri) > MAX_REQUEST:
+        # Known before anything is written: the device would refuse it.
+        raise PushSetupError(REASON_TOO_LONG, previous)
     wanted = {
         f"{RULE_PREFIX}{element.key} {state}": (
             (*operators, element.source),

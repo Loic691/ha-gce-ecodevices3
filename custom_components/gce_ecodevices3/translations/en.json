@@ -310,10 +310,12 @@
       "nothing_to_follow": "The EcoDevices 3 gave no relay and no input to follow.",
       "others_changed": "Stopped at once: a scene or a rule of the EcoDevices 3 that is not one of the integration changed or disappeared during the setup. Nothing more was written. Check the scenes in the web interface of the EcoDevices 3; Configure > \"Create again what the EcoDevices 3 lost\" can put back the scenes and rules noted before the setup.",
       "push_gone": "The chosen push no longer exists on the EcoDevices 3. Nothing was changed.",
-      "refused": "The EcoDevices 3 refused a change, or did not keep the request of the push. Everything stopped there; open Configure again to finish or to remove what was set, with fewer lines ticked if the request was too long."
+      "refused": "The EcoDevices 3 refused a change, or did not keep the request of the push. Everything stopped there; open Configure again to finish or to remove what was set.",
+      "too_long": "Too many lines are ticked: the request of the push would be longer than the 255 characters the EcoDevices 3 accepts. Nothing was written. Open Configure again and tick fewer lines."
     },
     "error": {
-      "nothing_selected": "Tick at least one relay or one input."
+      "nothing_selected": "Tick at least one relay or one input.",
+      "too_many": "{ticked} lines are ticked, but the EcoDevices 3 only accepts a push request of 255 characters: {fits} lines fit. Untick some. Nothing was written."
     },
     "step": {
       "confirm": {
@@ -337,9 +339,10 @@
         "title": "What to follow"
       },
       "init": {
-        "description": "The EcoDevices 3 already calls Home Assistant when what you ticked changes.",
+        "description": "Set, change or remove the call the EcoDevices 3 makes to Home Assistant when a relay or an input changes.",
         "menu_options": {
           "push": "Change the push or what is followed",
+          "setup": "Set the push",
           "remove": "Remove what was set on the EcoDevices 3",
           "restore": "Create again what the EcoDevices 3 lost"
         },

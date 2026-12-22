@@ -310,10 +310,12 @@
       "nothing_to_follow": "L'EcoDevices 3 n'a donné aucun relais ni aucune entrée à suivre.",
       "others_changed": "Arrêt immédiat : une scène ou une règle de l'EcoDevices 3 qui n'est pas celle de l'intégration a changé ou disparu pendant la mise en place. Plus rien n'a été écrit. Vérifiez les scènes dans l'interface web de l'EcoDevices 3 ; Configurer > « Recréer ce que l'EcoDevices 3 a perdu » peut remettre les scènes et règles relevées avant la mise en place.",
       "push_gone": "Le push choisi n'existe plus sur l'EcoDevices 3. Rien n'a été modifié.",
-      "refused": "L'EcoDevices 3 a refusé une modification, ou n'a pas conservé la requête du push. Tout s'est arrêté là ; rouvrez Configurer pour terminer ou pour retirer ce qui a été mis en place, en cochant moins de lignes si la requête était trop longue."
+      "refused": "L'EcoDevices 3 a refusé une modification, ou n'a pas conservé la requête du push. Tout s'est arrêté là ; rouvrez Configurer pour terminer ou pour retirer ce qui a été mis en place.",
+      "too_long": "Trop de lignes sont cochées : la requête du push dépasserait les 255 caractères que l'EcoDevices 3 accepte. Rien n'a été écrit. Rouvrez Configurer et cochez moins de lignes."
     },
     "error": {
-      "nothing_selected": "Cochez au moins un relais ou une entrée."
+      "nothing_selected": "Cochez au moins un relais ou une entrée.",
+      "too_many": "{ticked} lignes sont cochées, mais l'EcoDevices 3 n'accepte qu'une requête de push de 255 caractères : {fits} lignes tiennent. Décochez-en. Rien n'a été écrit."
     },
     "step": {
       "confirm": {
@@ -337,9 +339,10 @@
         "title": "Éléments à suivre"
       },
       "init": {
-        "description": "L'EcoDevices 3 appelle déjà Home Assistant quand ce que vous avez coché change.",
+        "description": "Mettre en place, changer ou retirer l'appel que l'EcoDevices 3 fait à Home Assistant quand un relais ou une entrée change.",
         "menu_options": {
           "push": "Changer le push ou les éléments suivis",
+          "setup": "Configurer le push",
           "remove": "Retirer ce qui a été mis en place sur l'EcoDevices 3",
           "restore": "Recréer ce que l'EcoDevices 3 a perdu"
         },

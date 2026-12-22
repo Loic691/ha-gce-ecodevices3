@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+import logging
 from typing import Any, override
 
 from homeassistant.components import webhook
@@ -57,11 +58,14 @@ from .push_setup import (
     async_restore,
     async_snapshot,
     elements_of,
+    max_elements,
     scene_count,
 )
 from .scan import async_scan
 
 # A device that just joined the network may not answer yet: it is asked several times.
+_LOGGER = logging.getLogger(__name__)
+
 DHCP_ATTEMPTS = 4
 DHCP_RETRY_DELAY = 5.0
 
@@ -337,7 +341,8 @@ class EcoDevices3OptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Offer to remove what was set, once something was."""
         options = self.config_entry.options
-        choices = ["push"]
+        # The same step under two names: nothing is to "change" before a first setup.
+        choices = ["push" if CONF_PUSH_ID in options else "setup"]
         if CONF_PUSH_ID in options:
             choices.append("remove")
         if CONF_SNAPSHOT in options:
@@ -345,6 +350,10 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         if len(choices) > 1:
             return self.async_show_menu(step_id="init", menu_options=choices)
         return await self.async_step_push()
+
+    async def async_step_setup(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose the push, when nothing is set yet."""
+        return await self.async_step_push(user_input)
 
     async def async_step_push(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose the push of the device that will call Home Assistant."""
@@ -455,9 +464,12 @@ class EcoDevices3OptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             self._choice = {field: list(user_input.get(field, [])) for field in _ELEMENT_FIELDS}
-            if any(self._choice.values()):
+            if not any(self._choice.values()):
+                errors["base"] = "nothing_selected"
+            elif self._fits() < self._ticked():
+                errors["base"] = "too_many"
+            else:
                 return await self.async_step_confirm()
-            errors["base"] = "nothing_selected"
         else:
             self._fields = self._element_fields()
             if not self._fields:
@@ -484,6 +496,19 @@ class EcoDevices3OptionsFlow(OptionsFlow):
                 },
             ),
             errors=errors,
+            description_placeholders={"ticked": str(self._ticked()), "fits": str(self._fits())},
+        )
+
+    def _ticked(self) -> int:
+        """Return how many lines are ticked."""
+        return sum(len(values) for values in self._choice.values())
+
+    def _fits(self) -> int:
+        """Return how many of the ticked lines the request of a push can carry."""
+        entry = self.config_entry
+        return max_elements(
+            webhook.async_generate_path(async_webhook_id(self.hass, entry)),
+            elements_of(self._choice, entry.runtime_data.data.ed3.object_id),
         )
 
     async def async_step_confirm(
@@ -518,7 +543,7 @@ class EcoDevices3OptionsFlow(OptionsFlow):
             return self.async_create_entry(
                 data={**choice, **created.as_options(), CONF_SNAPSHOT: snapshot}
             )
-        elements = sum(len(values) for values in self._choice.values())
+        elements = self._ticked()
         rules = elements * RULES_PER_ELEMENT
         return self.async_show_form(
             step_id="confirm",
@@ -535,6 +560,7 @@ class EcoDevices3OptionsFlow(OptionsFlow):
     def _async_stop(self, err: PushSetupError) -> ConfigFlowResult:
         """End the flow after a failure, remembering what is left on the device."""
         entry = self.config_entry
+        _LOGGER.warning("The setup of the push stopped: %s", err.reason)
         gone = (CONF_PUSH_BEFORE, CONF_CREATED_RULES, CONF_CREATED_SCENES)
         # With nothing left on the device, only the note of its scenes is worth keeping.
         kept = {

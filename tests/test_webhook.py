@@ -9,7 +9,7 @@ from homeassistant.const import CONF_WEBHOOK_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 import pytest
-from pytest_homeassistant.common import async_fire_time_changed
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.gce_ecodevices3.const import DOMAIN
@@ -119,6 +119,33 @@ async def test_pushed_states_are_shown_at_once(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert entity_state(hass, "switch", "relay_1") == STATE_OFF
     assert entity_state(hass, "binary_sensor", "pulse_2_state") == STATE_ON
+
+
+async def test_listed_states_follow_the_lines_ticked(hass: HomeAssistant) -> None:
+    """The push set by the integration lists the states in the order of the lines ticked."""
+    entry = MockConfigEntry(
+        domain=mock_entry().domain,
+        unique_id=mock_entry().unique_id,
+        data=dict(mock_entry().data),
+        options={"relays": ["2"], "pulses": ["2"], "x8r_relays": ["4259840:3"]},
+    )
+    entry.add_to_hass(hass)
+    with patch_system_info():
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    before = coordinator.data
+
+    # A list of another length comes from another choice: nothing changes.
+    coordinator.async_apply_push({"s": "ON,ON"})
+    assert coordinator.data is before
+
+    coordinator.async_apply_push({"s": "ON,OFF,ON"})
+    await hass.async_block_till_done()
+    assert entity_state(hass, "switch", "relay_1") == STATE_OFF
+    assert entity_state(hass, "switch", "relay_2") == STATE_ON
+    assert entity_state(hass, "binary_sensor", "pulse_2_state") == STATE_OFF
+    assert entity_state(hass, "switch", "x8r_0_relay_3") == STATE_ON
 
 
 async def test_push_is_confirmed_by_the_device(

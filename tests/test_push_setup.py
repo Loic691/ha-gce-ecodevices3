@@ -212,9 +212,9 @@ def test_elements_of_options() -> None:
 
 
 def test_push_uri_and_scene_count() -> None:
-    """The push names every value; six elements fit in a scene."""
+    """The push lists every state, without a name; six elements fit in a scene."""
     elements = push_setup.elements_of({"relays": ["1", "2"]}, ED3)
-    assert push_setup.push_uri(WEBHOOK, elements) == f"{WEBHOOK}?r1=$159383584$&r2=$159383585$"
+    assert push_setup.push_uri(WEBHOOK, elements) == f"{WEBHOOK}?s=$159383584$,$159383585$"
     assert push_setup.push_uri(WEBHOOK, ()) == WEBHOOK
     assert [push_setup.scene_count(count) for count in (1, 6, 7, 12, 13)] == [1, 1, 2, 2, 3]
 
@@ -225,6 +225,78 @@ def test_pushed_states() -> None:
         "r1": True,
         "p2": False,
     }
+    keys = ["r1", "r2", "x0r3"]
+    assert push_setup.pushed_states({"s": "ON,off,ON"}, keys) == {
+        "r1": True,
+        "r2": False,
+        "x0r3": True,
+    }
+    # A state that is not one is left out; a name given beside the list is read as well.
+    assert push_setup.pushed_states({"s": "ON,,x", "p1": "OFF"}, keys) == {
+        "r1": True,
+        "p1": False,
+    }
+    # A list of another length comes from another choice of lines.
+    assert push_setup.pushed_states({"s": "ON,OFF"}, keys) == {}
+    assert push_setup.pushed_states({"s": "ON"}) == {}
+    assert push_setup.pushed_states({}, ["r1"]) == {}
+
+
+def test_max_elements() -> None:
+    """The request of a push holds 255 characters: the lines that fit are counted."""
+    every = {
+        "relays": ["1", "2"],
+        "pulses": ["1", "2", "3", "4"],
+        "x8r_relays": [f"4259840:{number}" for number in range(1, 9)],
+    }
+    elements = push_setup.elements_of(every, ED3)
+    path = "/api/webhook/" + "a" * 64
+    assert len(elements) == 14
+    assert push_setup.max_elements(path, elements) == 14
+    assert len(push_setup.push_uri(path, elements)) <= push_setup.MAX_REQUEST
+    assert push_setup.max_elements(path + "a" * 12, elements) == 13
+    assert push_setup.max_elements("/" + "a" * 300, elements) == 0
+
+
+async def test_request_too_long_is_not_sent(device: FakeDevice) -> None:
+    """A request the device would refuse is known before anything is written."""
+    previous = Created((1,), (2,))
+    with pytest.raises(PushSetupError) as raised:
+        await push_setup.async_apply(
+            client_of(device),
+            push_id=PUSH,
+            address="192.0.2.20",
+            port=8123,
+            webhook_path="/" + "a" * 250,
+            elements=push_setup.elements_of({"relays": ["1"]}, ED3),
+            previous=previous,
+            snapshot={"scenes": [], "rules": []},
+        )
+    assert (raised.value.reason, raised.value.left) == ("too_long", previous)
+    assert device.log == []
+
+
+async def test_refused_push_leaves_nothing_to_put_back(device: FakeDevice) -> None:
+    """A push the device refused to change is as it was: nothing is remembered."""
+    device.fail["set_push"] = EcoDevices3ResponseError("x")
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, {"relays": ["1"]})
+    assert (raised.value.reason, raised.value.left) == ("refused", Created())
+
+    # A device that stopped answering may have changed it: the push is remembered.
+    device.fail["set_push"] = EcoDevices3ConnectionError("x")
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, {"relays": ["1"]})
+    assert (raised.value.reason, raised.value.left) == ("cannot_connect", Created(before=BEFORE))
+
+
+async def test_refused_push_keeps_an_older_memory(device: FakeDevice) -> None:
+    """A refusal does not forget what an earlier setup remembered of the push."""
+    first = await apply(device, {"relays": ["1"]})
+    device.fail["set_push"] = EcoDevices3ResponseError("x")
+    with pytest.raises(PushSetupError) as raised:
+        await apply(device, {"relays": ["1", "2"]}, first)
+    assert (raised.value.reason, raised.value.left) == ("refused", first)
 
 
 def test_created_round_trip() -> None:
@@ -245,7 +317,7 @@ async def test_apply(device: FakeDevice) -> None:
         PUSH,
         "192.0.2.20",
         8123,
-        f"{WEBHOOK}?r1=$159383584$&r2=$159383585$",
+        f"{WEBHOOK}?s=$159383584$,$159383585$",
     )
     # Each pair of rules is put in the scene as soon as it exists.
     assert device.calls() == [

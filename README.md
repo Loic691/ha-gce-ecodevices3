@@ -100,7 +100,9 @@ Each of the four pulse inputs also gets a **binary sensor** with the state the d
 | Scenes named `Home Assistant` | One scene for six relays or inputs |
 | Rules named `HA …` | Two for each relay or input, one for on and one for off (see the limits below) |
 
-The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, for example because it is too long, the push is put back as it was.
+The same **Configure** button then offers to change the choice, or to **remove** what was set. The integration remembers what it created and deletes nothing else: scenes and rules you made yourself are never changed, and one of its own that you renamed or reused is left to you. Removing gives the push back the address and the request it had before. After writing the push, the integration reads it again: when the device did not keep the request, the push is put back as it was.
+
+**The request of a push holds 255 characters** (firmware 1.4.0): the device refuses one character more. The integration therefore sends the states as one list, without their names (`?s=ON,OFF,ON…`, in the order of the lines ticked), which leaves room for about 14 lines. When too many lines are ticked, it says how many fit before anything is written.
 
 **The device is written to with care.** Its scenario engine does not take a burst of changes well, so the integration:
 

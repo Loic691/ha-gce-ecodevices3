@@ -215,6 +215,38 @@ async def test_previous_choice_is_shown_again(hass: HomeAssistant) -> None:
     assert suggested["x8r_relays"] == ["4259840:3"]
 
 
+async def test_menu_before_a_first_setup(hass: HomeAssistant) -> None:
+    """With only a note of the scenes, the menu offers to set the push, not to change it."""
+    _, result = await start(hass, options={"snapshot": NOTED})
+    assert result["menu_options"] == ["setup", "restore"]
+
+
+async def test_first_setup_from_the_menu(hass: HomeAssistant) -> None:
+    """Setting the push from the menu leads to the choice of the push."""
+    _, result = await start(hass, options={"snapshot": NOTED}, menu="setup")
+    assert result["step_id"] == "push"
+
+
+async def test_menu_once_the_push_is_set(hass: HomeAssistant) -> None:
+    """Once something is set, the menu offers to change it, to remove it and to restore."""
+    _, result = await start(hass, options={**SET, "snapshot": NOTED})
+    assert result["menu_options"] == ["push", "remove", "restore"]
+
+
+async def test_too_many_lines_are_refused_before_writing(hass: HomeAssistant) -> None:
+    """Lines that would not fit in the request of the push are counted on the form."""
+    _, result = await start(hass)
+    result = await submit(hass, result, {"push_id": EMPTY_PUSH})
+    with patch("custom_components.gce_ecodevices3.config_flow.max_elements", return_value=1):
+        result = await submit(hass, result, {"relays": ["1", "2"]})
+        assert result["step_id"] == "elements"
+        assert result["errors"] == {"base": "too_many"}
+        assert result["description_placeholders"] == {"ticked": "2", "fits": "1"}
+
+        result = await submit(hass, result, {"relays": ["1"]})
+    assert result["step_id"] == "confirm"
+
+
 async def test_vanished_push_is_not_suggested(hass: HomeAssistant) -> None:
     """A push that no longer exists is not offered again."""
     _, result = await start(hass, options={"push_id": 42}, menu="push")

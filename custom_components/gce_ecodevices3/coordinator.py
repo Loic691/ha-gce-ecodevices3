@@ -37,7 +37,7 @@ from .models import (
     Weather,
     X8RExtension,
 )
-from .push_setup import pulse_key, pushed_states, relay_key, x8r_key
+from .push_setup import elements_of, pulse_key, pushed_states, relay_key, x8r_key
 from .scan import async_update_address
 
 _LOGGER = logging.getLogger(__name__)
@@ -153,10 +153,11 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         The reading that follows confirms them: a state that is not the one of
         the device does not last.
         """
-        states = pushed_states(query)
+        data = self.data
+        followed = elements_of(self.config_entry.options, data.ed3.object_id)
+        states = pushed_states(query, [element.key for element in followed])
         if not states:
             return
-        data = self.data
         ed3 = replace(
             data.ed3,
             relays=tuple(
