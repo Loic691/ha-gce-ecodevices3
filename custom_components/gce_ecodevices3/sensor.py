@@ -35,6 +35,8 @@ from .models import LoggerConfig, LoggerKind, LoggerUnit, Pulse, TicConfig, Tore
 PARALLEL_UPDATES = 0
 
 _ML_PER_L: Final = 1000
+_CENTS_PER_EURO: Final = 100
+_EURO: Final = "EUR"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -240,6 +242,11 @@ async def async_setup_entry(
         )
     entities.extend(
         LoggerSensor(coordinator, logger)
+        for logger in coordinator.loggers
+        if logger.unit is not None
+    )
+    entities.extend(
+        LoggerCostSensor(coordinator, logger)
         for logger in coordinator.loggers
         if logger.unit is not None
     )
@@ -647,6 +654,36 @@ class LoggerSensor(EcoDevices3Entity, SensorEntity):
             return None
         # The device counts volumes in mL.
         return state.index / _ML_PER_L if self._is_water else state.index
+
+
+class LoggerCostSensor(EcoDevices3Entity, SensorEntity):
+    """The ever increasing cost of one counter, computed by the device from its tariffs."""
+
+    _attr_translation_key = "logger_cost"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_native_unit_of_measurement = _EURO
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: EcoDevices3Coordinator, logger: LoggerConfig) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, f"logger_{logger.position}_cost")
+        self._logger_id = logger.logger_id
+        self._attr_translation_placeholders = {
+            "name": logger.name or f"{logger.position + 1}",
+        }
+        # A counter without a tariff on the device never costs anything.
+        if not self.native_value:
+            self._attr_entity_registry_enabled_default = False
+
+    @property
+    @override
+    def native_value(self) -> float | None:
+        """Return the cost in euros; the device counts euro cents."""
+        state = self.coordinator.data.logger_states.get(self._logger_id)
+        if state is None or state.price_index is None or state.price_index < 0:
+            return None
+        return state.price_index / _CENTS_PER_EURO
 
 
 class PulseFlowSensor(EcoDevices3Entity, SensorEntity):

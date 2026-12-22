@@ -88,6 +88,9 @@
       "logger_energy": {
         "name": "Énergie {name}"
       },
+      "logger_cost": {
+        "name": "Coût {name}"
+      },
       "logger_water": {
         "name": "Volume {name}"
       },

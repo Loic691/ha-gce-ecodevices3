@@ -66,6 +66,8 @@ For each of the 8 clamp inputs: power and current, plus apparent power and power
 
 Every counter of the device becomes an ever-increasing index, usable in the Energy dashboard: energy in kWh, or volume in litres for a water meter on a pulse input. Counters that only repeat the teleinformation, and counters still at 0, are disabled by default.
 
+Each counter also gets a **cost** sensor in euros. The EcoDevices 3 computes it itself from the tariffs entered in **Configuration > Tarif** (in hundredths of a cent: `1344` for 13.44 cents per kWh) and from the tariff linked to the counter; the integration only reports that running total, to the cent. With the tariff mode left on automatic, the device follows the tariff period announced by the meter. A cost sensor is disabled by default while the counter has never cost anything. Checked on electricity counters; water and gas costs were not tried on a real device.
+
 A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3, in **Configuration > Entrées > Impulsions**: the value entered there is the volume in litres counted for one pulse, and must match your meter (`1` for one pulse per litre, `10` for one pulse per 10 litres, `0.1` for one pulse per 100 millilitres).
 
 ### 🎚 Relays and X-8R extensions

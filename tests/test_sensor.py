@@ -107,7 +107,7 @@ async def test_single_device(hass: HomeAssistant) -> None:
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters, 1 water flow
-    assert len(entities) == 6 + 8 * 4 + 51 + 21 + 1 + 2
+    assert len(entities) == 6 + 8 * 4 + 51 + 21 * 2 + 1 + 2
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -330,7 +330,7 @@ async def test_device_without_tic(hass: HomeAssistant) -> None:
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 3 + 8 * 4 + 21 + 1 + SWITCHES
+        == 3 + 8 * 4 + 21 * 2 + 1 + SWITCHES
     )
 
 
@@ -374,6 +374,35 @@ async def test_logger_sensors(hass: HomeAssistant) -> None:
     assert disabled(hass, "logger_0_index")
     assert disabled(hass, "logger_14_index")
     assert not disabled(hass, "logger_19_index")
+
+
+async def test_logger_costs(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A counter with a tariff on the device reports its cost in euros."""
+    states = payload_of(LOGGER_STATES)
+    states[11]["indexprix"] = 264
+    await setup(hass, routes={LOGGER_STATES: states})
+
+    cost = hass.states.get(entity_id(hass, "logger_11_cost"))
+    assert cost is not None
+    assert float(cost.state) == pytest.approx(2.64)
+    assert cost.attributes["unit_of_measurement"] == "EUR"
+    assert cost.attributes["device_class"] == "monetary"
+    assert cost.attributes["state_class"] == "total"
+    assert cost.attributes["friendly_name"] == "ECODEVICES3 Tore 1 cost"
+    # Without a tariff the cost stays at 0: the sensor exists but is disabled.
+    assert disabled(hass, "logger_25_cost")
+
+    states[11]["indexprix"] = None
+    await refresh(hass, freezer, routes={LOGGER_STATES: states}, delay=LOGGERS_INTERVAL)
+    cost = hass.states.get(entity_id(hass, "logger_11_cost"))
+    assert cost is not None
+    assert cost.state == STATE_UNKNOWN
+
+    del states[11]
+    await refresh(hass, freezer, routes={LOGGER_STATES: states}, delay=LOGGERS_INTERVAL)
+    cost = hass.states.get(entity_id(hass, "logger_11_cost"))
+    assert cost is not None
+    assert cost.state == STATE_UNKNOWN
 
 
 async def test_loggers_without_unit_or_name(hass: HomeAssistant) -> None:
