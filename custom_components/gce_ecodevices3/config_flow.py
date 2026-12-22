@@ -7,14 +7,21 @@ from collections.abc import Mapping
 from typing import Any, override
 
 from homeassistant.components import webhook
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_API_KEY, CONF_DEVICE, CONF_HOST, CONF_PORT
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.network import NoURLAvailableError
+from homeassistant.helpers.network import NoURLAvailableError, get_url
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import probatio
+from yarl import URL
 
 from . import async_webhook_id
 from .api import (
@@ -24,10 +31,20 @@ from .api import (
     EcoDevices3ConnectionError,
     EcoDevices3ResponseError,
 )
-from .const import DEFAULT_NAME, DOMAIN
+from .const import (
+    CONF_METER_PULSES,
+    CONF_PULSES,
+    CONF_PUSH_ID,
+    CONF_RELAYS,
+    CONF_X8R_RELAYS,
+    DEFAULT_NAME,
+    DOMAIN,
+)
+from .coordinator import EcoDevices3ConfigEntry
 from .discovery import DiscoveredDevice
-from .models import SystemInfo
+from .models import Push, SystemInfo
 from .scan import async_scan
+from .scenario import RULES_PER_SCENE
 
 # A device that just joined the network may not answer yet: it is asked several times.
 DHCP_ATTEMPTS = 4
@@ -84,11 +101,41 @@ def _webhook_url(hass: HomeAssistant, entry: ConfigEntry) -> str:
         return webhook.async_generate_path(webhook_id)
 
 
+def _local_address(hass: HomeAssistant) -> tuple[str, int] | None:
+    """Return the host and the port of Home Assistant on the local network, if known."""
+    try:
+        url = URL(get_url(hass, allow_external=False, prefer_external=False))
+    except NoURLAvailableError:
+        return None
+    if url.host is None or url.port is None:  # pragma: no cover - get_url gives both
+        return None
+    return url.host, url.port
+
+
+def _choices(options: list[SelectOptionDict]) -> SelectSelector:
+    """Return a list where several lines can be ticked."""
+    return SelectSelector(
+        SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
+    )
+
+
+def _label(number: int, name: str | None) -> str:
+    """Return the line shown for a relay or an input."""
+    return f"{number} - {name}" if name else str(number)
+
+
 class EcoDevices3ConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for a GCE EcoDevices 3."""
 
     VERSION = 1
     MINOR_VERSION = 1
+
+    @staticmethod
+    @callback
+    @override
+    def async_get_options_flow(config_entry: ConfigEntry) -> EcoDevices3OptionsFlow:
+        """Return the flow that chooses what the device tells at once."""
+        return EcoDevices3OptionsFlow()
 
     def __init__(self) -> None:
         """Initialize the flow."""
@@ -250,4 +297,186 @@ class EcoDevices3ConfigFlow(ConfigFlow, domain=DOMAIN):
                 "webhook_url": _webhook_url(self.hass, entry),
             },
             errors=errors,
+        )
+
+
+# Each relay or input needs two rules: one when it turns on, one when it turns off.
+RULES_PER_ELEMENT = 2
+_ELEMENT_FIELDS = (CONF_RELAYS, CONF_X8R_RELAYS, CONF_PULSES, CONF_METER_PULSES)
+
+
+class EcoDevices3OptionsFlow(OptionsFlow):
+    """Choose the push of the device and what it tells Home Assistant at once."""
+
+    config_entry: EcoDevices3ConfigEntry
+
+    def __init__(self) -> None:
+        """Initialize the flow."""
+        self._pushes: dict[str, Push] = {}
+        self._push: Push | None = None
+        self._address: tuple[str, int] = ("", 0)
+        self._fields: dict[str, list[SelectOptionDict]] = {}
+        self._choice: dict[str, list[str]] = {}
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose the push of the device that will call Home Assistant."""
+        if user_input is not None:
+            self._push = self._pushes[user_input[CONF_PUSH_ID]]
+            target = (self._push.address, self._push.port)
+            if self._push.address and target != self._address:
+                return await self.async_step_push_in_use()
+            return await self.async_step_elements()
+
+        address = _local_address(self.hass)
+        if address is None:
+            return self.async_abort(reason="no_local_address")
+        self._address = address
+        if reason := await self._async_read_pushes():
+            return self.async_abort(reason=reason)
+        options = [
+            SelectOptionDict(
+                value=key,
+                label=" - ".join(
+                    part
+                    for part in (
+                        push.name or key,
+                        f"{push.address}:{push.port}" if push.address else None,
+                    )
+                    if part
+                ),
+            )
+            for key, push in self._pushes.items()
+        ]
+        # No push is offered by default; only the one chosen before is shown again.
+        known = str(self.config_entry.options.get(CONF_PUSH_ID, ""))
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {
+                        probatio.Required(CONF_PUSH_ID): SelectSelector(
+                            SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+                        )
+                    }
+                ),
+                {CONF_PUSH_ID: known} if known in self._pushes else {},
+            ),
+        )
+
+    async def _async_read_pushes(self) -> str | None:
+        """Read the pushes of the device; return why the flow stops when it cannot go on."""
+        try:
+            pushes = await self.config_entry.runtime_data.client.async_get_pushes()
+        except EcoDevices3AuthError:
+            return "invalid_auth"
+        except EcoDevices3ConnectionError:
+            return "cannot_connect"
+        except EcoDevices3ResponseError:
+            return "invalid_response"
+        self._pushes = {str(push.object_id): push for push in pushes}
+        return None if pushes else "no_push"
+
+    async def async_step_push_in_use(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Warn that the chosen push already calls another address."""
+        push = self._push
+        assert push is not None  # noqa: S101 - set by the step leading here
+        if user_input is not None:
+            return await self.async_step_elements()
+        return self.async_show_form(
+            step_id="push_in_use",
+            description_placeholders={
+                "push": push.name or str(push.object_id),
+                "address": f"{push.address}:{push.port}",
+            },
+        )
+
+    def _element_fields(self) -> dict[str, list[SelectOptionDict]]:
+        """Return the relays and inputs the device can tell about, by field."""
+        data = self.config_entry.runtime_data.data
+        fields: dict[str, list[SelectOptionDict]] = {}
+        if data.ed3.object_id is not None:
+            fields[CONF_RELAYS] = [
+                SelectOptionDict(value=str(relay.number), label=_label(relay.number, relay.name))
+                for relay in data.ed3.relays
+            ]
+            for field, wired in ((CONF_PULSES, False), (CONF_METER_PULSES, True)):
+                fields[field] = [
+                    SelectOptionDict(
+                        value=str(pulse.number), label=_label(pulse.number, pulse.name)
+                    )
+                    for pulse in data.ed3.pulses
+                    if (pulse.logger_id is not None) is wired
+                ]
+        fields[CONF_X8R_RELAYS] = [
+            SelectOptionDict(
+                value=f"{extension.object_id}:{relay.number}",
+                label=f"{extension.name or extension.index} - {_label(relay.number, relay.name)}",
+            )
+            for extension in data.x8r
+            if extension.object_id is not None
+            for relay in extension.relays
+        ]
+        return {field: options for field, options in fields.items() if options}
+
+    async def async_step_elements(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Tick the relays and inputs the device must tell about at once."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._choice = {field: list(user_input.get(field, [])) for field in _ELEMENT_FIELDS}
+            if any(self._choice.values()):
+                return await self.async_step_confirm()
+            errors["base"] = "nothing_selected"
+        else:
+            self._fields = self._element_fields()
+            if not self._fields:
+                return self.async_abort(reason="nothing_to_follow")
+
+        offered = {
+            field: {option["value"] for option in options}
+            for field, options in self._fields.items()
+        }
+        before = user_input or self.config_entry.options
+        return self.async_show_form(
+            step_id="elements",
+            data_schema=self.add_suggested_values_to_schema(
+                probatio.Schema(
+                    {
+                        probatio.Optional(field): _choices(self._fields[field])
+                        for field in _ELEMENT_FIELDS
+                        if field in self._fields
+                    }
+                ),
+                {
+                    field: [value for value in before.get(field, []) if value in values]
+                    for field, values in offered.items()
+                },
+            ),
+            errors=errors,
+        )
+
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show what will be set on the device and ask for a confirmation."""
+        push = self._push
+        assert push is not None  # noqa: S101 - set by the first step
+        if user_input is not None:
+            return self.async_create_entry(
+                data={CONF_PUSH_ID: push.object_id, **self._choice},
+            )
+        elements = sum(len(values) for values in self._choice.values())
+        rules = elements * RULES_PER_ELEMENT
+        return self.async_show_form(
+            step_id="confirm",
+            description_placeholders={
+                "push": push.name or str(push.object_id),
+                "address": f"{self._address[0]}:{self._address[1]}",
+                "elements": str(elements),
+                "rules": str(rules),
+                "scenes": str(-(-rules // RULES_PER_SCENE)),
+            },
         )

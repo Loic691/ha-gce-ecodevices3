@@ -42,8 +42,8 @@ rules:
   action-exceptions: done
   config-entry-unloading: done
   docs-configuration-parameters:
-    status: exempt
-    comment: The integration has no options flow.
+    status: todo
+    comment: The options flow that sets the push of the device is not documented yet.
   docs-installation-parameters: done
   entity-unavailable: done
   integration-owner: done

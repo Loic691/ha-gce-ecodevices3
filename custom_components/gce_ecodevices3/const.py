@@ -9,3 +9,10 @@ MODEL: Final = "EcoDevices 3"
 X8R_MODEL: Final = "X-8R"
 # Page of the X-8R extensions in the web interface of the EcoDevices 3.
 X8R_PAGE: Final = "/object/x8r"
+
+# Options: what the push of the device tells Home Assistant at once.
+CONF_PUSH_ID: Final = "push_id"
+CONF_RELAYS: Final = "relays"
+CONF_X8R_RELAYS: Final = "x8r_relays"
+CONF_PULSES: Final = "pulses"
+CONF_METER_PULSES: Final = "meter_pulses"

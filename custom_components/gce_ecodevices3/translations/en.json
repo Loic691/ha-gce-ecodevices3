@@ -183,8 +183,8 @@
       "tic_mode": {
         "name": "TIC mode",
         "state": {
-          "standard": "Standard",
-          "historic": "Historic"
+          "historic": "Historic",
+          "standard": "Standard"
         }
       },
       "tic_next_day_number": {
@@ -224,16 +224,16 @@
         "name": "TIC Tempo colour today",
         "state": {
           "blue": "Blue",
-          "white": "White",
-          "red": "Red"
+          "red": "Red",
+          "white": "White"
         }
       },
       "tic_tempo_tomorrow": {
         "name": "TIC Tempo colour tomorrow",
         "state": {
           "blue": "Blue",
-          "white": "White",
-          "red": "Red"
+          "red": "Red",
+          "white": "White"
         }
       },
       "tic_total_consumption": {
@@ -297,6 +297,55 @@
     },
     "wrong_device": {
       "message": "The device at the configured address is not the one that was set up (different MAC address)."
+    }
+  },
+  "options": {
+    "abort": {
+      "cannot_connect": "Cannot reach the device. Check the address, the port and the network.",
+      "invalid_auth": "The device refused the API key.",
+      "invalid_response": "The device answered, but not like an EcoDevices 3.",
+      "no_local_address": "Home Assistant does not know its own address on the local network. Set the local network URL in Settings > System > Network, then try again.",
+      "no_push": "The EcoDevices 3 has no push. Create an empty one in its web interface (Objects > Push), then try again: a push cannot be created from here.",
+      "nothing_to_follow": "The EcoDevices 3 gave no relay and no input to follow."
+    },
+    "error": {
+      "nothing_selected": "Tick at least one relay or one input."
+    },
+    "step": {
+      "confirm": {
+        "description": "Push \"{push}\" will call Home Assistant at {address}.\n\n{elements} relays or inputs followed: {rules} rules in {scenes} scene(s) named \"Home Assistant\" on the EcoDevices 3.\n\nRules and scenes that already exist on the EcoDevices 3 are left as they are.",
+        "title": "Confirm"
+      },
+      "elements": {
+        "data": {
+          "meter_pulses": "Inputs wired to a counter (not recommended)",
+          "pulses": "Inputs",
+          "relays": "Relays of the EcoDevices 3",
+          "x8r_relays": "Relays of the X-8R extensions"
+        },
+        "data_description": {
+          "meter_pulses": "These inputs count the pulses of a meter: they change very often and each change would call Home Assistant.",
+          "pulses": "Inputs used as dry contacts: a door, a button, a detector.",
+          "relays": "Relays 1 and 2 of the EcoDevices 3 itself.",
+          "x8r_relays": "Relays of the extensions, named after their extension."
+        },
+        "description": "Tick what the EcoDevices 3 must tell Home Assistant at once. Each line uses two rules of the EcoDevices 3.",
+        "title": "What to follow"
+      },
+      "init": {
+        "data": {
+          "push_id": "Push"
+        },
+        "data_description": {
+          "push_id": "The pushes found on the EcoDevices 3. Pick one that nothing else uses."
+        },
+        "description": "The EcoDevices 3 can call Home Assistant as soon as a relay or an input changes, instead of waiting for the next reading. Choose the push it will use for that. Its address, port and request will be replaced.",
+        "title": "Push of the EcoDevices 3"
+      },
+      "push_in_use": {
+        "description": "The push \"{push}\" calls {address} today. If you go on, that address is replaced by the one of Home Assistant, and whatever this push did before stops working.\n\nSubmit to use this push anyway, or close this window to keep it as it is.",
+        "title": "This push is already in use"
+      }
     }
   }
 }

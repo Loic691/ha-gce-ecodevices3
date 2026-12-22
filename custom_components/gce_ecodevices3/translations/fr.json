@@ -183,8 +183,8 @@
       "tic_mode": {
         "name": "TIC mode",
         "state": {
-          "standard": "Standard",
-          "historic": "Historique"
+          "historic": "Historique",
+          "standard": "Standard"
         }
       },
       "tic_next_day_number": {
@@ -224,16 +224,16 @@
         "name": "TIC couleur Tempo du jour",
         "state": {
           "blue": "Bleu",
-          "white": "Blanc",
-          "red": "Rouge"
+          "red": "Rouge",
+          "white": "Blanc"
         }
       },
       "tic_tempo_tomorrow": {
         "name": "TIC couleur Tempo de demain",
         "state": {
           "blue": "Bleu",
-          "white": "Blanc",
-          "red": "Rouge"
+          "red": "Rouge",
+          "white": "Blanc"
         }
       },
       "tic_total_consumption": {
@@ -297,6 +297,55 @@
     },
     "wrong_device": {
       "message": "L'appareil à l'adresse configurée n'est pas celui qui a été installé (adresse MAC différente)."
+    }
+  },
+  "options": {
+    "abort": {
+      "cannot_connect": "Impossible de joindre l'appareil. Vérifiez l'adresse, le port et le réseau.",
+      "invalid_auth": "L'appareil a refusé la clé API.",
+      "invalid_response": "L'appareil a répondu, mais pas comme un EcoDevices 3.",
+      "no_local_address": "Home Assistant ne connaît pas sa propre adresse sur le réseau local. Renseignez l'URL du réseau local dans Paramètres > Système > Réseau, puis recommencez.",
+      "no_push": "L'EcoDevices 3 n'a aucun push. Créez-en un vide dans son interface web (Objets > Push), puis recommencez : un push ne peut pas être créé d'ici.",
+      "nothing_to_follow": "L'EcoDevices 3 n'a donné aucun relais ni aucune entrée à suivre."
+    },
+    "error": {
+      "nothing_selected": "Cochez au moins un relais ou une entrée."
+    },
+    "step": {
+      "confirm": {
+        "description": "Le push « {push} » appellera Home Assistant à l'adresse {address}.\n\n{elements} relais ou entrées suivis : {rules} règles dans {scenes} scène(s) nommée(s) « Home Assistant » sur l'EcoDevices 3.\n\nLes règles et scènes déjà présentes sur l'EcoDevices 3 ne sont pas modifiées.",
+        "title": "Confirmation"
+      },
+      "elements": {
+        "data": {
+          "meter_pulses": "Entrées reliées à un compteur (déconseillé)",
+          "pulses": "Entrées",
+          "relays": "Relais de l'EcoDevices 3",
+          "x8r_relays": "Relais des extensions X-8R"
+        },
+        "data_description": {
+          "meter_pulses": "Ces entrées comptent les impulsions d'un compteur : elles changent très souvent et chaque changement appellerait Home Assistant.",
+          "pulses": "Les entrées utilisées en contact sec : une porte, un bouton, un détecteur.",
+          "relays": "Les relais 1 et 2 de l'EcoDevices 3 lui-même.",
+          "x8r_relays": "Les relais des extensions, précédés du nom de leur extension."
+        },
+        "description": "Cochez ce que l'EcoDevices 3 doit signaler tout de suite à Home Assistant. Chaque ligne utilise deux règles de l'EcoDevices 3.",
+        "title": "Éléments à suivre"
+      },
+      "init": {
+        "data": {
+          "push_id": "Push"
+        },
+        "data_description": {
+          "push_id": "Les push trouvés sur l'EcoDevices 3. Prenez-en un que rien d'autre n'utilise."
+        },
+        "description": "L'EcoDevices 3 peut appeler Home Assistant dès qu'un relais ou une entrée change, sans attendre la lecture suivante. Choisissez le push qu'il utilisera pour cela. Son adresse, son port et sa requête seront remplacés.",
+        "title": "Push de l'EcoDevices 3"
+      },
+      "push_in_use": {
+        "description": "Le push « {push} » appelle aujourd'hui {address}. Si vous continuez, cette adresse est remplacée par celle de Home Assistant, et ce que faisait ce push ne fonctionnera plus.\n\nValidez pour utiliser ce push malgré tout, ou fermez cette fenêtre pour le laisser tel quel.",
+        "title": "Ce push est déjà utilisé"
+      }
     }
   }
 }
