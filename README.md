@@ -76,6 +76,8 @@ One switch per relay. Each X-8R extension is a separate device, shown as connect
 
 Extensions are detected automatically when the integration is loaded: nothing has to be entered. An X-8R plugged in **afterwards** is not picked up while running. To make it appear, reload the integration (**Settings → Devices & services → GCE EcoDevices 3 → Reload**) or restart Home Assistant.
 
+**Names.** Relays, clamp inputs, pulse inputs and counters take the name given to them on the EcoDevices 3 or on the X-8R. A name is read when the integration is loaded: after renaming something on the device, reload the integration (**Settings → Devices & services → GCE EcoDevices 3 → Reload**) or restart Home Assistant to see the new name. Only the displayed name changes; the entity ID stays the same, so automations and dashboards keep working. A name you changed yourself in Home Assistant is kept as it is.
+
 ### 🩺 Diagnostics
 
 Error status of the device and of the teleinformation input, teleinformation mode (**Standard** or **Historic**), and number of corrupted teleinformation frames.
@@ -213,6 +215,7 @@ Entity names depend on the names set on your device.
 | No mDNS or SSDP | Automatic discovery is not guaranteed | Use **Add integration**, which searches the network |
 | Discovery uses UDP port 30303 on Home Assistant | The search fails while another program uses that port | Close the GCE scan tool if it runs on the same machine |
 | Extensions are read when the entry is loaded | A new X-8R does not appear by itself | Reload the entry |
+| Names are read when the entry is loaded | A relay, input or counter renamed on the device keeps its old name | Reload the entry |
 | No firmware update entity | GCE publishes no machine-readable list of versions | Check the GCE forum |
 | Counters set to m³ on the device are not read yet | A gas or water counter in m³ gets no sensor | Set the counter to litres on the EcoDevices 3, or open an issue |
 | Three-phase installations and historic teleinformation are untested | Values may be missing | Open an issue with a diagnostic |
