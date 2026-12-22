@@ -91,6 +91,9 @@
       "logger_water": {
         "name": "{name} volume"
       },
+      "pulse_flow": {
+        "name": "{name} flow"
+      },
       "tic_apparent_power": {
         "name": "TIC {label} apparent power"
       },
@@ -193,6 +196,22 @@
       },
       "tic_tariff_number": {
         "name": "TIC {label} current tariff number"
+      },
+      "tic_tempo_today": {
+        "name": "TIC Tempo colour today",
+        "state": {
+          "blue": "Blue",
+          "white": "White",
+          "red": "Red"
+        }
+      },
+      "tic_tempo_tomorrow": {
+        "name": "TIC Tempo colour tomorrow",
+        "state": {
+          "blue": "Blue",
+          "white": "White",
+          "red": "Red"
+        }
       },
       "tic_total_consumption": {
         "name": "TIC {label} total consumption"

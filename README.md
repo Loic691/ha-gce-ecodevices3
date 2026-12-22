@@ -60,9 +60,13 @@ For each of the 8 clamp inputs: power and current, plus apparent power and power
 
 **Every label of the frame is reported.** The other labels (daily maximum power, load curve, reactive energy, average voltage, tariff calendar, status register, meter address…) are created as sensors disabled by default, and a label the integration does not know is reported as the meter sends it. Each sensor name carries its label, for example `TIC EAST total consumption`.
 
+**Tempo colours.** With a Tempo contract and a meter in standard mode, two more sensors give the colour of today and of tomorrow (blue, white or red), read in the status register of the meter (`STGE`, as described by Enedis in *Enedis-NOI-CPT_54E*). Tomorrow stays unknown until the meter announces it. These two sensors are only created when the meter announces a colour: with any other contract they do not exist, and after switching to Tempo they appear when the integration is reloaded. They are covered by automated tests but have not been tried on a real Tempo meter yet; in historic mode, the `DEMAIN` and `PTEC` labels are reported as sent.
+
 ### 📊 Counters
 
 Every counter of the device becomes an ever-increasing index, usable in the Energy dashboard: energy in kWh, or volume in litres for a water meter on a pulse input. Counters that only repeat the teleinformation, and counters still at 0, are disabled by default.
+
+A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3: the quantity counted for one pulse must match your meter, which sends one pulse per litre, per 10 litres or per m³ depending on the model.
 
 ### 🎚 Relays and X-8R extensions
 
@@ -208,6 +212,7 @@ Entity names depend on the names set on your device.
 | Discovery uses UDP port 30303 on Home Assistant | The search fails while another program uses that port | Close the GCE scan tool if it runs on the same machine |
 | Extensions are read when the entry is loaded | A new X-8R does not appear by itself | Reload the entry |
 | No firmware update entity | GCE publishes no machine-readable list of versions | Check the GCE forum |
+| Counters set to m³ on the device are not read yet | A gas or water counter in m³ gets no sensor | Set the counter to litres on the EcoDevices 3, or open an issue |
 | Three-phase installations and historic teleinformation are untested | Values may be missing | Open an issue with a diagnostic |
 
 ## 🔧 Troubleshooting

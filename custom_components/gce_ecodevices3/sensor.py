@@ -22,13 +22,14 @@ from homeassistant.const import (
     UnitOfPower,
     UnitOfReactiveEnergy,
     UnitOfVolume,
+    UnitOfVolumeFlowRate,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator, EcoDevices3Data
 from .entity import EcoDevices3Entity
-from .models import LoggerConfig, LoggerKind, LoggerUnit, TicConfig, Tore
+from .models import LoggerConfig, LoggerKind, LoggerUnit, Pulse, TicConfig, Tore
 
 # The coordinator reads the device once for every entity.
 PARALLEL_UPDATES = 0
@@ -43,6 +44,10 @@ class DeviceSensorDescription(SensorEntityDescription):
     value_fn: Callable[[EcoDevices3Data], float | str | None]
     needs_tic: bool = False
     """Only created when the device has a teleinformation input."""
+    needs_value: bool = False
+    """Only created when the device reports a value at setup."""
+    exists_fn: Callable[[EcoDevices3Data], float | str | None] | None = None
+    """The value looked at for ``needs_value``, when it is not the one of the sensor."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -68,6 +73,25 @@ def _tic_mode(config: TicConfig) -> str | None:
     if "HISTORI" in mode:
         return "historic"
     return None
+
+
+_TEMPO_COLOURS: Final = {1: "blue", 2: "white", 3: "red"}
+_TEMPO_TODAY_BIT: Final = 24
+_TEMPO_TOMORROW_BIT: Final = 26
+
+
+def _tempo_colour(data: EcoDevices3Data, bit: int) -> str | None:
+    """Read a Tempo day colour in the status register of a standard mode meter.
+
+    Enedis-NOI-CPT_54E, 6.2.3.14: two bits per day, 0 meaning no announcement,
+    which is also what every contract other than Tempo sends.
+    """
+    register = data.tic.values.get("STGE") if data.tic is not None else None
+    try:
+        code = int(str(register), 16) >> bit & 0b11
+    except ValueError:
+        return None
+    return _TEMPO_COLOURS.get(code)
 
 
 DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
@@ -117,6 +141,24 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         needs_tic=True,
         value_fn=lambda data: _tic_config(data, lambda config: config.corrupted_frames),
+    ),
+    DeviceSensorDescription(
+        key="tic_tempo_today",
+        translation_key="tic_tempo_today",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(_TEMPO_COLOURS.values()),
+        needs_value=True,
+        value_fn=lambda data: _tempo_colour(data, _TEMPO_TODAY_BIT),
+    ),
+    DeviceSensorDescription(
+        key="tic_tempo_tomorrow",
+        translation_key="tic_tempo_tomorrow",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(_TEMPO_COLOURS.values()),
+        # Tomorrow is unknown part of the day: only today tells a Tempo contract.
+        needs_value=True,
+        value_fn=lambda data: _tempo_colour(data, _TEMPO_TOMORROW_BIT),
+        exists_fn=lambda data: _tempo_colour(data, _TEMPO_TODAY_BIT),
     ),
 )
 
@@ -173,7 +215,11 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [
         DeviceSensor(coordinator, description)
         for description in DEVICE_SENSORS
-        if not description.needs_tic or coordinator.data.tic_config is not None
+        if (not description.needs_tic or coordinator.data.tic_config is not None)
+        and (
+            not description.needs_value
+            or (description.exists_fn or description.value_fn)(coordinator.data) is not None
+        )
     ]
     entities.extend(
         ToreSensor(coordinator, tore, description)
@@ -196,6 +242,12 @@ async def async_setup_entry(
         LoggerSensor(coordinator, logger)
         for logger in coordinator.loggers
         if logger.unit is not None
+    )
+    water = {logger.logger_id for logger in coordinator.loggers if logger.unit is LoggerUnit.LITER}
+    entities.extend(
+        PulseFlowSensor(coordinator, pulse)
+        for pulse in coordinator.data.ed3.pulses
+        if pulse.logger_id in water
     )
     async_add_entities(entities)
 
@@ -595,3 +647,28 @@ class LoggerSensor(EcoDevices3Entity, SensorEntity):
             return None
         # The device counts volumes in mL.
         return state.index / _ML_PER_L if self._is_water else state.index
+
+
+class PulseFlowSensor(EcoDevices3Entity, SensorEntity):
+    """The instantaneous flow of a pulse input that counts water."""
+
+    _attr_translation_key = "pulse_flow"
+    _attr_device_class = SensorDeviceClass.VOLUME_FLOW_RATE
+    _attr_native_unit_of_measurement = UnitOfVolumeFlowRate.LITERS_PER_MINUTE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: EcoDevices3Coordinator, pulse: Pulse) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, f"pulse_{pulse.number}_flow")
+        self._number = pulse.number
+        self._attr_translation_placeholders = {"name": pulse.name or f"{pulse.number}"}
+
+    @property
+    @override
+    def native_value(self) -> float | None:
+        """Return the flow in L/min; the device reports mL/min."""
+        for pulse in self.coordinator.data.ed3.pulses:
+            if pulse.number == self._number and pulse.instant is not None:
+                return pulse.instant / _ML_PER_L
+        return None

@@ -25,6 +25,7 @@ from custom_components.gce_ecodevices3.coordinator import LOGGERS_INTERVAL, UPDA
 from custom_components.gce_ecodevices3.discovery import DiscoveredDevice
 
 from .ha_common import (
+    ED3_PATH,
     LOGGER_STATES,
     LOGGERS_PATH,
     MAC,
@@ -105,8 +106,8 @@ async def test_single_device(hass: HomeAssistant) -> None:
     assert device.configuration_url == "http://192.0.2.10"
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters
-    assert len(entities) == 6 + 8 * 4 + 51 + 21 + 2
+    # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters, 1 water flow
+    assert len(entities) == 6 + 8 * 4 + 51 + 21 + 1 + 2
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -329,7 +330,7 @@ async def test_device_without_tic(hass: HomeAssistant) -> None:
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 3 + 8 * 4 + 21 + SWITCHES
+        == 3 + 8 * 4 + 21 + 1 + SWITCHES
     )
 
 
@@ -521,3 +522,77 @@ async def test_tic_entity_ids_are_the_labels(hass: HomeAssistant) -> None:
     # Other sensors keep an entity ID made from their name.
     assert entity_id(hass, "tic_mode") == "sensor.ecodevices3_tic_mode"
     assert entity_id(hass, "voltage") == "sensor.ecodevices3_voltage"
+
+
+def _tic_with_register(register: Any) -> dict[str | tuple[str, str], Any]:
+    """Return the routes of a meter sending this status register."""
+    tic = payload_of(TIC_PATH)
+    tic["STGE"] = register
+    return {TIC_PATH: tic}
+
+
+async def test_tempo_colours(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A Tempo meter announces the colour of today and tomorrow in its status register."""
+    # Bits 24-25: today is blue; bits 26-27: tomorrow is red.
+    await setup(hass, routes=_tic_with_register("0D3A8100"))
+    today = hass.states.get(entity_id(hass, "tic_tempo_today"))
+    tomorrow = hass.states.get(entity_id(hass, "tic_tempo_tomorrow"))
+    assert today is not None
+    assert tomorrow is not None
+    assert today.state == "blue"
+    assert tomorrow.state == "red"
+    assert today.attributes["options"] == ["blue", "white", "red"]
+    assert today.attributes["friendly_name"] == "ECODEVICES3 TIC Tempo colour today"
+
+    # Tomorrow is not announced yet, today is white.
+    await refresh(hass, freezer, routes=_tic_with_register("023A8100"))
+    today = hass.states.get(entity_id(hass, "tic_tempo_today"))
+    tomorrow = hass.states.get(entity_id(hass, "tic_tempo_tomorrow"))
+    assert today is not None
+    assert tomorrow is not None
+    assert today.state == "white"
+    assert tomorrow.state == STATE_UNKNOWN
+
+
+async def test_tempo_tomorrow_exists_before_its_announcement(hass: HomeAssistant) -> None:
+    """Both sensors exist as soon as today has a colour."""
+    await setup(hass, routes=_tic_with_register("013A8100"))
+    tomorrow = hass.states.get(entity_id(hass, "tic_tempo_tomorrow"))
+    assert tomorrow is not None
+    assert tomorrow.state == STATE_UNKNOWN
+
+
+@pytest.mark.parametrize("register", ["003A8100", "unreadable", None])
+async def test_no_tempo_sensor_without_tempo(hass: HomeAssistant, register: Any) -> None:
+    """Any other contract announces no colour: the sensors are not created."""
+    await setup(hass, routes=_tic_with_register(register))
+    registry = er.async_get(hass)
+    for key in ("tic_tempo_today", "tic_tempo_tomorrow"):
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_{key}") is None
+
+
+async def test_water_flow(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """A pulse input that counts water reports its instantaneous flow."""
+    await setup(hass)
+    flow = hass.states.get(entity_id(hass, "pulse_1_flow"))
+    assert flow is not None
+    assert flow.state == "0.0"
+    assert flow.attributes["unit_of_measurement"] == "L/min"
+    assert flow.attributes["device_class"] == "volume_flow_rate"
+    assert flow.attributes["friendly_name"] == "ECODEVICES3 Eau flow"
+    # The other pulse inputs count nothing: no sensor.
+    registry = er.async_get(hass)
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_pulse_2_flow") is None
+
+    payload = payload_of(ED3_PATH)
+    payload["Pulse_inst"] = [12500, 0, 0, 0]
+    await refresh(hass, freezer, payload)
+    flow = hass.states.get(entity_id(hass, "pulse_1_flow"))
+    assert flow is not None
+    assert flow.state == "12.5"
+
+    payload["Pulse_inst"] = []
+    await refresh(hass, freezer, payload)
+    flow = hass.states.get(entity_id(hass, "pulse_1_flow"))
+    assert flow is not None
+    assert flow.state == STATE_UNKNOWN
