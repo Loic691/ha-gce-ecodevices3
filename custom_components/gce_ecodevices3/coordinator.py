@@ -45,9 +45,10 @@ from .scan import async_update_address
 _LOGGER = logging.getLogger(__name__)
 
 # The device refreshes its measurements about once per second and answers a
-# request in a few tens of milliseconds on a local network. Five seconds keeps
-# power readings useful for automations without loading its small web server.
-UPDATE_INTERVAL = timedelta(seconds=5)
+# request in a few tens of milliseconds on a local network. Ten seconds keeps
+# power readings useful for automations without loading its small web server;
+# what must be seen at once (a relay, an input) is told by a push of the device.
+UPDATE_INTERVAL = timedelta(seconds=10)
 # A push of the device asks for a reading at once. Pushes closer than this, in
 # seconds, are answered by one reading: two changes a few seconds apart are both
 # seen at once, and a burst of pushes cannot flood the device.
@@ -63,7 +64,7 @@ MEMORY_INTERVAL = timedelta(hours=1)
 MEMORY_SPREAD = timedelta(minutes=10)
 # An extension is only forgotten once the device has left it out this many times
 # in a row: one odd answer must not delete a device and its entities.
-X8R_GONE_AFTER = 12
+X8R_GONE_AFTER = 6
 # How often an unreachable device is searched for on the network.
 SEARCH_INTERVAL = timedelta(minutes=5)
 

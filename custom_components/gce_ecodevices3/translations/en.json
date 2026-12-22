@@ -377,7 +377,7 @@
       },
       "init": {
         "title": "Pushes of the EcoDevices 3",
-        "description": "A push lets the EcoDevices 3 call Home Assistant as soon as a relay or an input changes: the entities are updated at once, without waiting for the periodic reading (every 5 seconds).\n\n**Warning: adding or modifying a push changes the configuration of the EcoDevices 3.** The Notification object (push) chosen is modified, and a scenario is created with its rules (two per sensor followed). A push follows {max} relays or inputs at most: use one push per group of {max}.\n\nRead on the EcoDevices 3 just now (sensors followed out of {max}, a GCE constraint; \"?\" = a scene and rules that are not what they should be):\n\n{status}",
+        "description": "A push lets the EcoDevices 3 call Home Assistant as soon as a relay or an input changes: the entities are updated at once, without waiting for the periodic reading (every 10 seconds).\n\n**Warning: adding or modifying a push changes the configuration of the EcoDevices 3.** The Notification object (push) chosen is modified, and a scenario is created with its rules (two per sensor followed). A push follows {max} relays or inputs at most: use one push per group of {max}.\n\nRead on the EcoDevices 3 just now (sensors followed out of {max}, a GCE constraint; \"?\" = a scene and rules that are not what they should be):\n\n{status}",
         "menu_options": {
           "add": "Add a push",
           "change": "Modify a push",

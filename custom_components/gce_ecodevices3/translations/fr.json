@@ -377,7 +377,7 @@
       },
       "init": {
         "title": "Push de l'EcoDevices 3",
-        "description": "Un push permet à l'EcoDevices 3 d'appeler Home Assistant dès qu'un relais ou une entrée change : les entités sont mises à jour instantanément, sans attendre la lecture périodique (toutes les 5 secondes).\n\n**Attention : ajouter ou modifier un push change la configuration de l'EcoDevices 3.** L'objet Notification (push) choisi est modifié, et un scénario est créé avec ses règles (deux par capteur suivi). Un push suit {max} relais ou entrées au plus : utilisez un push par groupe de {max}.\n\nLu à l'instant sur l'EcoDevices 3 (capteurs suivis sur {max}, contrainte GCE ; « ? » = scène et règles qui ne sont pas ce qu'elles devraient être) :\n\n{status}",
+        "description": "Un push permet à l'EcoDevices 3 d'appeler Home Assistant dès qu'un relais ou une entrée change : les entités sont mises à jour instantanément, sans attendre la lecture périodique (toutes les 10 secondes).\n\n**Attention : ajouter ou modifier un push change la configuration de l'EcoDevices 3.** L'objet Notification (push) choisi est modifié, et un scénario est créé avec ses règles (deux par capteur suivi). Un push suit {max} relais ou entrées au plus : utilisez un push par groupe de {max}.\n\nLu à l'instant sur l'EcoDevices 3 (capteurs suivis sur {max}, contrainte GCE ; « ? » = scène et règles qui ne sont pas ce qu'elles devraient être) :\n\n{status}",
         "menu_options": {
           "add": "Ajouter un push",
           "change": "Modifier un push",

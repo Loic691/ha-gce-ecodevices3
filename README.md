@@ -85,7 +85,7 @@ A pulse input linked to a counter in litres also gets an instantaneous **flow** 
 
 ### 🔌 Pulse inputs
 
-Each of the four pulse inputs also gets a **binary sensor** with the state the device reports for it. It is named after the input, as set on the EcoDevices 3. The device is read every 5 seconds, so a short pulse is not seen: the binary sensor suits a contact that stays open or closed (a door, a detector), not the counting of pulses, which the counters do.
+Each of the four pulse inputs also gets a **binary sensor** with the state the device reports for it. It is named after the input, as set on the EcoDevices 3. The device is read every 10 seconds, so a short pulse is not seen: the binary sensor suits a contact that stays open or closed (a door, a detector), not the counting of pulses, which the counters do.
 
 **Faster detection with a push.** The EcoDevices 3 can tell Home Assistant that something changed, instead of waiting for the next reading. The integration listens on a webhook: each call makes it read the device at once. The integration sets the EcoDevices 3 for you:
 
@@ -132,7 +132,7 @@ Removing a push deletes its scene and its rules. The push object itself stays on
 
 **Save the configuration of the EcoDevices 3 from its web interface before the first use.** The routes used to write scenes and rules are not in the API documentation of the manufacturer.
 
-**Turning off the periodic reading.** Once the push is in use, the reading every 5 seconds can be turned off: **Settings → Devices & services → GCE EcoDevices 3 → ⋮ → System options → Enable polling for changes**. This is a standard setting of Home Assistant. Think before doing so: a push is only sent for the relays and inputs you ticked, so powers, counters, teleinformation and water are then only refreshed when one of them changes, and a push lost on the network is never caught up.
+**Turning off the periodic reading.** Once the push is in use, the reading every 10 seconds can be turned off: **Settings → Devices & services → GCE EcoDevices 3 → ⋮ → System options → Enable polling for changes**. This is a standard setting of Home Assistant. Think before doing so: a push is only sent for the relays and inputs you ticked, so powers, counters, teleinformation and water are then only refreshed when one of them changes, and a push lost on the network is never caught up.
 
 **Limits of the scenario engine** (firmware 1.4.0). The scenario engine of the EcoDevices 3 is very limited:
 
@@ -235,10 +235,10 @@ Automatic discovery works, but it is **not guaranteed**.
 
 | Data | Read every | Notes |
 |---|---|---|
-| Clamp inputs, voltage, relays, teleinformation frame | 5 seconds | One request per object |
+| Clamp inputs, voltage, relays, teleinformation frame | 10 seconds | One request per object |
 | Counters, tariffs, weather, teleinformation status | 30 seconds | They change slowly |
 | Totals of the day (consumption and cost) | 5 minutes | Two requests per counter in use |
-| List of extensions | 30 seconds while there is none, 5 seconds otherwise | An added or deleted X-8R is followed without reloading |
+| List of extensions | 30 seconds while there is none, 10 seconds otherwise | An added or deleted X-8R is followed without reloading |
 | List of counters | When the entry is loaded | Reload the entry after adding a counter on the device |
 
 The interval is fixed. To choose your own, use the standard Home Assistant method: turn off polling in the system options of the integration entry, then call the `homeassistant.update_entity` action from an automation:
@@ -296,7 +296,7 @@ Entity names depend on the names set on your device.
 
 | Limitation | Impact | Workaround |
 |---|---|---|
-| No push from the device | Values are at most 5 seconds old | None needed for energy monitoring |
+| No push from the device | Values are at most 10 seconds old | None needed for energy monitoring |
 | No mDNS or SSDP | Automatic discovery is not guaranteed | Use **Add integration**, which searches the network |
 | Discovery uses UDP port 30303 on Home Assistant | The search fails while another program uses that port | Close the GCE scan tool if it runs on the same machine |
 | Counters are read when the entry is loaded | A counter created on the device does not appear by itself | Reload the entry |
@@ -343,7 +343,7 @@ logger:
     custom_components.gce_ecodevices3: debug
 ```
 
-In debug, every request to the device is written: the method, the route, what is sent and the HTTP status of the answer, for readings as well as for the changes made by **Configure**, and each call received on the webhook. This is what to attach to an issue. The API key, the address of the device and the request of a push (it holds the address of the webhook) are never written, nor what the device answers. The log fills quickly: the device is read every 5 seconds.
+In debug, every request to the device is written: the method, the route, what is sent and the HTTP status of the answer, for readings as well as for the changes made by **Configure**, and each call received on the webhook. This is what to attach to an issue. The API key, the address of the device and the request of a push (it holds the address of the webhook) are never written, nor what the device answers. The log fills quickly: the device is read every 10 seconds.
 
 ## 🤝 Contributing
 
