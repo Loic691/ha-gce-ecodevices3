@@ -58,6 +58,8 @@ For each of the 8 clamp inputs: power and current, plus apparent power and power
 | Subscribed power | `PREF` | Disabled |
 | Historic mode indexes and measurements | `BASE`, `HCHC`, `HCHP`, `PAPP`, `IINST`, `PTEC` … | Enabled when not 0 |
 
+**Every label of the frame is reported.** The other labels (daily maximum power, load curve, reactive energy, average voltage, tariff calendar, status register, meter address…) are created as sensors disabled by default, and a label the integration does not know is reported as the meter sends it. Each sensor name carries its label, for example `TIC EAST total consumption`.
+
 ### 📊 Counters
 
 Every counter of the device becomes an ever-increasing index, usable in the Energy dashboard: energy in kWh, or volume in litres for a water meter on a pulse input. Counters that only repeat the teleinformation, and counters still at 0, are disabled by default.

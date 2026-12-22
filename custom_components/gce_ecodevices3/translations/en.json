@@ -92,25 +92,67 @@
         "name": "{name} volume"
       },
       "tic_apparent_power": {
-        "name": "TIC apparent power"
+        "name": "TIC {label} apparent power"
+      },
+      "tic_average_voltage": {
+        "name": "TIC {label} average voltage"
       },
       "tic_corrupted_frames": {
         "name": "TIC corrupted frames"
       },
       "tic_current": {
-        "name": "TIC current"
+        "name": "TIC {label} current"
+      },
+      "tic_cutoff_power": {
+        "name": "TIC {label} cut-off power"
+      },
+      "tic_day_number": {
+        "name": "TIC {label} current day number"
+      },
+      "tic_delivery_point": {
+        "name": "TIC {label} delivery point"
       },
       "tic_distributor_index": {
-        "name": "TIC distributor index {index}"
+        "name": "TIC {label} distributor index {index}"
       },
       "tic_error_status": {
         "name": "TIC error status"
       },
       "tic_historic_index": {
-        "name": "TIC index {label}"
+        "name": "TIC {label} index"
       },
       "tic_injected_apparent_power": {
-        "name": "TIC injected apparent power"
+        "name": "TIC {label} injected apparent power"
+      },
+      "tic_injected_load_curve": {
+        "name": "TIC {label} injected load curve point"
+      },
+      "tic_load_curve": {
+        "name": "TIC {label} load curve point"
+      },
+      "tic_max_injected_power_today": {
+        "name": "TIC {label} max injected apparent power today"
+      },
+      "tic_max_injected_power_yesterday": {
+        "name": "TIC {label} max injected apparent power yesterday"
+      },
+      "tic_max_power_today": {
+        "name": "TIC {label} max apparent power today"
+      },
+      "tic_max_power_yesterday": {
+        "name": "TIC {label} max apparent power yesterday"
+      },
+      "tic_message": {
+        "name": "TIC {label} message"
+      },
+      "tic_meter_address": {
+        "name": "TIC {label} meter address"
+      },
+      "tic_mobile_peak_end": {
+        "name": "TIC {label} mobile peak {index} end"
+      },
+      "tic_mobile_peak_start": {
+        "name": "TIC {label} mobile peak {index} start"
       },
       "tic_mode": {
         "name": "TIC mode",
@@ -119,26 +161,50 @@
           "historic": "Historic"
         }
       },
+      "tic_next_day_number": {
+        "name": "TIC {label} next day number"
+      },
+      "tic_other": {
+        "name": "TIC {label}"
+      },
+      "tic_reactive_energy": {
+        "name": "TIC {label} reactive energy Q{index}"
+      },
+      "tic_relay": {
+        "name": "TIC {label} relays"
+      },
+      "tic_status_register": {
+        "name": "TIC {label} status register"
+      },
       "tic_subscribed_current": {
-        "name": "TIC subscribed current"
+        "name": "TIC {label} subscribed current"
       },
       "tic_subscribed_power": {
-        "name": "TIC subscribed power"
+        "name": "TIC {label} subscribed power"
       },
       "tic_supplier_index": {
-        "name": "TIC supplier index {index}"
+        "name": "TIC {label} supplier index {index}"
       },
       "tic_tariff": {
-        "name": "TIC current tariff"
+        "name": "TIC {label} current tariff"
+      },
+      "tic_tariff_calendar": {
+        "name": "TIC {label} tariff calendar"
+      },
+      "tic_tariff_number": {
+        "name": "TIC {label} current tariff number"
       },
       "tic_total_consumption": {
-        "name": "TIC total consumption"
+        "name": "TIC {label} total consumption"
       },
       "tic_total_injection": {
-        "name": "TIC total injection"
+        "name": "TIC {label} total injection"
+      },
+      "tic_version": {
+        "name": "TIC {label} version"
       },
       "tic_voltage": {
-        "name": "TIC voltage"
+        "name": "TIC {label} voltage"
       },
       "tore_apparent_power": {
         "name": "{name} apparent power"

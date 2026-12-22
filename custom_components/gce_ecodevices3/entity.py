@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceInfo, format_mac
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, MANUFACTURER, X8R_MODEL
+from .const import DOMAIN, MANUFACTURER, X8R_MODEL, X8R_PAGE
 from .coordinator import EcoDevices3Coordinator
 from .models import X8RExtension
 
@@ -38,5 +38,7 @@ class EcoDevices3Entity(CoordinatorEntity[EcoDevices3Coordinator]):
             manufacturer=MANUFACTURER,
             model=X8R_MODEL,
             serial_number=extension.code,
+            # The extension has no interface of its own: its page on the EcoDevices 3.
+            configuration_url=f"{coordinator.client.base_url}{X8R_PAGE}",
             via_device_id=coordinator.device_id,
         )

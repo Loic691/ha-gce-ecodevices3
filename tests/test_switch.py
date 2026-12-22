@@ -74,6 +74,8 @@ async def test_switches_are_created(hass: HomeAssistant) -> None:
     assert x8r is not None
     assert x8r.via_device_id == main.id
     assert (x8r.model, x8r.manufacturer) == ("X-8R", "GCE Electronics")
+    assert main.configuration_url == "http://192.0.2.10"
+    assert x8r.configuration_url == "http://192.0.2.10/object/x8r"
     entity = registry.async_get(entity_id(hass, "x8r_0_relay_8"))
     assert entity is not None
     assert entity.device_id == x8r.id

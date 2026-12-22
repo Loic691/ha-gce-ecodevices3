@@ -105,8 +105,8 @@ async def test_single_device(hass: HomeAssistant) -> None:
     assert device.configuration_url == "http://192.0.2.10"
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    # 6 for the device, 4 per clamp input, 22 teleinformation labels, 21 counters
-    assert len(entities) == 6 + 8 * 4 + 22 + 21 + 2
+    # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters
+    assert len(entities) == 6 + 8 * 4 + 51 + 21 + 2
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -282,12 +282,12 @@ async def test_tic_sensors(hass: HomeAssistant) -> None:
     assert float(total.state) == pytest.approx(76218.208)
     assert total.attributes["unit_of_measurement"] == "kWh"
     assert total.attributes["state_class"] == "total_increasing"
-    assert total.attributes["friendly_name"] == "ECODEVICES3 TIC total consumption"
+    assert total.attributes["friendly_name"] == "ECODEVICES3 TIC EAST total consumption"
 
     index = hass.states.get(entity_id(hass, "tic_easf01"))
     assert index is not None
     assert float(index.state) == pytest.approx(29082.018)
-    assert index.attributes["friendly_name"] == "ECODEVICES3 TIC supplier index 1"
+    assert index.attributes["friendly_name"] == "ECODEVICES3 TIC EASF01 supplier index 1"
 
     power = hass.states.get(entity_id(hass, "tic_sinsts"))
     assert power is not None
@@ -340,7 +340,7 @@ async def test_historic_mode_tic(hass: HomeAssistant) -> None:
     base = hass.states.get(entity_id(hass, "tic_base"))
     assert base is not None
     assert float(base.state) == pytest.approx(1234.567)
-    assert base.attributes["friendly_name"] == "ECODEVICES3 TIC index BASE"
+    assert base.attributes["friendly_name"] == "ECODEVICES3 TIC BASE index"
     assert disabled(hass, "tic_hchc")
     power = hass.states.get(entity_id(hass, "tic_papp"))
     assert power is not None
@@ -420,7 +420,7 @@ async def test_device_without_counters(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 6 + 8 * 4 + 22 + SWITCHES
+        == 6 + 8 * 4 + 51 + SWITCHES
     )
 
 
@@ -470,3 +470,43 @@ async def test_diagnostic_sensors(hass: HomeAssistant, freezer: FrozenDateTimeFa
         state = hass.states.get(entity_id(hass, key))
         assert state is not None
         assert state.state == STATE_UNKNOWN
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_every_tic_label_is_reported(hass: HomeAssistant) -> None:
+    """Every label of the frame has a sensor, known to the integration or not."""
+    tic = payload_of(TIC_PATH)
+    tic["XNEW"] = 42
+    await setup(hass, routes={TIC_PATH: tic})
+
+    expected = {
+        "tic_smaxsn": ("11276", "VA"),
+        "tic_ccasn": ("996", "W"),
+        "tic_umoy1": ("227", "V"),
+        "tic_pcoup": ("12", "kVA"),
+        "tic_erq1": ("772.533", "kvarh"),
+        "tic_ntarf": ("1", None),
+        "tic_njourf1": ("0", None),
+        "tic_stge": ("003A8100", None),
+        "tic_vtic": ("02", None),
+        "tic_xnew": ("42", None),
+    }
+    for key, (value, unit) in expected.items():
+        state = hass.states.get(entity_id(hass, key))
+        assert state is not None, key
+        assert state.state == value, key
+        assert state.attributes.get("unit_of_measurement") == unit, key
+
+    reactive = hass.states.get(entity_id(hass, "tic_erq1"))
+    assert reactive is not None
+    assert reactive.attributes["friendly_name"] == "ECODEVICES3 TIC ERQ1 reactive energy Q1"
+    unknown = hass.states.get(entity_id(hass, "tic_xnew"))
+    assert unknown is not None
+    assert unknown.attributes["friendly_name"] == "ECODEVICES3 TIC XNEW"
+
+
+async def test_added_tic_labels_are_disabled(hass: HomeAssistant) -> None:
+    """Labels beyond the usual ones exist but are disabled by default."""
+    await setup(hass)
+    for key in ("tic_smaxsn", "tic_ntarf", "tic_adsc", "tic_prm", "tic_stge", "tic_erq1"):
+        assert disabled(hass, key), key

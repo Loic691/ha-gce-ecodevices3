@@ -92,25 +92,67 @@
         "name": "Volume {name}"
       },
       "tic_apparent_power": {
-        "name": "TIC puissance apparente"
+        "name": "TIC {label} puissance apparente"
+      },
+      "tic_average_voltage": {
+        "name": "TIC {label} tension moyenne"
       },
       "tic_corrupted_frames": {
         "name": "TIC trames corrompues"
       },
       "tic_current": {
-        "name": "TIC courant"
+        "name": "TIC {label} courant"
+      },
+      "tic_cutoff_power": {
+        "name": "TIC {label} puissance de coupure"
+      },
+      "tic_day_number": {
+        "name": "TIC {label} numéro du jour en cours"
+      },
+      "tic_delivery_point": {
+        "name": "TIC {label} point de livraison"
       },
       "tic_distributor_index": {
-        "name": "TIC index distributeur {index}"
+        "name": "TIC {label} index distributeur {index}"
       },
       "tic_error_status": {
         "name": "TIC état d'erreur"
       },
       "tic_historic_index": {
-        "name": "TIC index {label}"
+        "name": "TIC {label} index"
       },
       "tic_injected_apparent_power": {
-        "name": "TIC puissance apparente injectée"
+        "name": "TIC {label} puissance apparente injectée"
+      },
+      "tic_injected_load_curve": {
+        "name": "TIC {label} point de la courbe de charge injectée"
+      },
+      "tic_load_curve": {
+        "name": "TIC {label} point de la courbe de charge"
+      },
+      "tic_max_injected_power_today": {
+        "name": "TIC {label} puissance apparente injectée max du jour"
+      },
+      "tic_max_injected_power_yesterday": {
+        "name": "TIC {label} puissance apparente injectée max de la veille"
+      },
+      "tic_max_power_today": {
+        "name": "TIC {label} puissance apparente max du jour"
+      },
+      "tic_max_power_yesterday": {
+        "name": "TIC {label} puissance apparente max de la veille"
+      },
+      "tic_message": {
+        "name": "TIC {label} message"
+      },
+      "tic_meter_address": {
+        "name": "TIC {label} adresse du compteur"
+      },
+      "tic_mobile_peak_end": {
+        "name": "TIC {label} fin pointe mobile {index}"
+      },
+      "tic_mobile_peak_start": {
+        "name": "TIC {label} début pointe mobile {index}"
       },
       "tic_mode": {
         "name": "TIC mode",
@@ -119,26 +161,50 @@
           "historic": "Historique"
         }
       },
+      "tic_next_day_number": {
+        "name": "TIC {label} numéro du prochain jour"
+      },
+      "tic_other": {
+        "name": "TIC {label}"
+      },
+      "tic_reactive_energy": {
+        "name": "TIC {label} énergie réactive Q{index}"
+      },
+      "tic_relay": {
+        "name": "TIC {label} relais"
+      },
+      "tic_status_register": {
+        "name": "TIC {label} registre de statuts"
+      },
       "tic_subscribed_current": {
-        "name": "TIC intensité souscrite"
+        "name": "TIC {label} intensité souscrite"
       },
       "tic_subscribed_power": {
-        "name": "TIC puissance souscrite"
+        "name": "TIC {label} puissance souscrite"
       },
       "tic_supplier_index": {
-        "name": "TIC index fournisseur {index}"
+        "name": "TIC {label} index fournisseur {index}"
       },
       "tic_tariff": {
-        "name": "TIC tarif en cours"
+        "name": "TIC {label} tarif en cours"
+      },
+      "tic_tariff_calendar": {
+        "name": "TIC {label} calendrier tarifaire"
+      },
+      "tic_tariff_number": {
+        "name": "TIC {label} numéro du tarif en cours"
       },
       "tic_total_consumption": {
-        "name": "TIC consommation totale"
+        "name": "TIC {label} consommation totale"
       },
       "tic_total_injection": {
-        "name": "TIC injection totale"
+        "name": "TIC {label} injection totale"
+      },
+      "tic_version": {
+        "name": "TIC {label} version"
       },
       "tic_voltage": {
-        "name": "TIC tension"
+        "name": "TIC {label} tension"
       },
       "tore_apparent_power": {
         "name": "Puissance apparente {name}"

@@ -20,6 +20,7 @@ from homeassistant.const import (
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfPower,
+    UnitOfReactiveEnergy,
     UnitOfVolume,
 )
 from homeassistant.core import HomeAssistant
@@ -186,6 +187,11 @@ async def async_setup_entry(
             for label in description.labels
             if label in tic.values
         )
+        entities.extend(
+            TicSensor(coordinator, TIC_OTHER, label)
+            for label in tic.values
+            if label not in _TIC_KNOWN_LABELS
+        )
     entities.extend(
         LoggerSensor(coordinator, logger)
         for logger in coordinator.loggers
@@ -303,6 +309,11 @@ def _measure(
     )
 
 
+def _plain(key: str, labels: tuple[str, ...], **kwargs: Any) -> TicSensorDescription:
+    """Describe a label shown as the meter sends it, without unit."""
+    return TicSensorDescription(key=key, translation_key=key, labels=labels, **kwargs)
+
+
 _HISTORIC_INDEXES: tuple[str, ...] = (
     "BASE",
     "HCHC",
@@ -335,7 +346,7 @@ TIC_SENSORS: tuple[TicSensorDescription, ...] = (
     _energy("tic_total_injection", ("EAIT",), hide_when_zero=True),
     _measure(
         "tic_apparent_power",
-        ("SINSTS", "PAPP"),
+        ("SINSTS", "SINSTS1", "SINSTS2", "SINSTS3", "PAPP"),
         SensorDeviceClass.APPARENT_POWER,
         UnitOfApparentPower.VOLT_AMPERE,
     ),
@@ -346,9 +357,17 @@ TIC_SENSORS: tuple[TicSensorDescription, ...] = (
         UnitOfApparentPower.VOLT_AMPERE,
     ),
     _measure(
-        "tic_current", ("IRMS1", "IINST"), SensorDeviceClass.CURRENT, UnitOfElectricCurrent.AMPERE
+        "tic_current",
+        ("IRMS1", "IRMS2", "IRMS3", "IINST"),
+        SensorDeviceClass.CURRENT,
+        UnitOfElectricCurrent.AMPERE,
     ),
-    _measure("tic_voltage", ("URMS1",), SensorDeviceClass.VOLTAGE, UnitOfElectricPotential.VOLT),
+    _measure(
+        "tic_voltage",
+        ("URMS1", "URMS2", "URMS3"),
+        SensorDeviceClass.VOLTAGE,
+        UnitOfElectricPotential.VOLT,
+    ),
     _measure(
         "tic_subscribed_power",
         ("PREF",),
@@ -365,10 +384,137 @@ TIC_SENSORS: tuple[TicSensorDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     ),
-    TicSensorDescription(key="tic_tariff", translation_key="tic_tariff", labels=("LTARF", "PTEC")),
+    _plain("tic_tariff", ("LTARF", "PTEC")),
+    _measure(
+        "tic_max_power_today",
+        ("SMAXSN",),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.VOLT_AMPERE,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_max_power_yesterday",
+        ("SMAXSN1",),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.VOLT_AMPERE,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_max_injected_power_today",
+        ("SMAXIN",),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.VOLT_AMPERE,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_max_injected_power_yesterday",
+        ("SMAXIN1",),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.VOLT_AMPERE,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_load_curve",
+        ("CCASN", "CCASN1"),
+        SensorDeviceClass.POWER,
+        UnitOfPower.WATT,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_injected_load_curve",
+        ("CCAIN", "CCAIN1"),
+        SensorDeviceClass.POWER,
+        UnitOfPower.WATT,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_average_voltage",
+        ("UMOY1", "UMOY2", "UMOY3"),
+        SensorDeviceClass.VOLTAGE,
+        UnitOfElectricPotential.VOLT,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_cutoff_power",
+        ("PCOUP",),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.KILO_VOLT_AMPERE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    TicSensorDescription(
+        key="tic_reactive_energy",
+        translation_key="tic_reactive_energy",
+        labels=("ERQ1", "ERQ2", "ERQ3", "ERQ4"),
+        index_from=3,
+        device_class=SensorDeviceClass.REACTIVE_ENERGY,
+        native_unit_of_measurement=UnitOfReactiveEnergy.VOLT_AMPERE_REACTIVE_HOUR,
+        suggested_unit_of_measurement=UnitOfReactiveEnergy.KILO_VOLT_AMPERE_REACTIVE_HOUR,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=1,
+        entity_registry_enabled_default=False,
+    ),
+    # Tariff calendar: plain values, as sent by the meter
+    _plain("tic_tariff_number", ("NTARF",), entity_registry_enabled_default=False),
+    _plain("tic_day_number", ("NJOURF",), entity_registry_enabled_default=False),
+    _plain("tic_next_day_number", ("NJOURF1",), entity_registry_enabled_default=False),
+    _plain("tic_tariff_calendar", ("NGTF", "OPTARIF"), entity_registry_enabled_default=False),
+    _plain(
+        "tic_mobile_peak_start",
+        ("DPM1", "DPM2", "DPM3"),
+        index_from=3,
+        entity_registry_enabled_default=False,
+    ),
+    _plain(
+        "tic_mobile_peak_end",
+        ("FPM1", "FPM2", "FPM3"),
+        index_from=3,
+        entity_registry_enabled_default=False,
+    ),
+    _plain(
+        "tic_status_register",
+        ("STGE",),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    _plain(
+        "tic_message",
+        ("MSG1", "MSG2"),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    _plain(
+        "tic_relay",
+        ("RELAIS",),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    _plain(
+        "tic_version",
+        ("VTIC",),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    _plain(
+        "tic_meter_address",
+        ("ADSC", "ADCO"),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    _plain(
+        "tic_delivery_point",
+        ("PRM",),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
     # Historic mode
     _energy("tic_historic_index", _HISTORIC_INDEXES, hide_when_zero=True),
 )
+
+
+# Any label not described above is still reported, as the meter sends it.
+TIC_OTHER = _plain("tic_other", (), entity_registry_enabled_default=False)
+_TIC_KNOWN_LABELS = frozenset(label for description in TIC_SENSORS for label in description.labels)
 
 
 class TicSensor(EcoDevices3Entity, SensorEntity):
