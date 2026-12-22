@@ -17,3 +17,6 @@ htmlcov/
 # Local secrets and captures: never commit
 .env
 *.local.json
+
+# Documents of GCE Electronics: kept on the workstation, not published
+docs/gce/**/*.pdf
