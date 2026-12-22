@@ -110,6 +110,8 @@ The same **Configure** button then offers to change the choice, or to **remove**
 - notes your own scenes and rules before the first change and compares them after each one. At the first difference it **stops at once** and says so; nothing more is written. When a step is refused or the device stops answering, it stops as well and keeps what it had created in memory: open **Configure** again to finish or to remove it;
 - keeps that note in Home Assistant. If the device ever loses scenes or rules, **Configure → Create again what the EcoDevices 3 lost** creates them again with the same names and content (icon, sequential mode and a rule turned off are not noted).
 
+**Do not change scenes, rules or notifications in the web interface of the EcoDevices 3 while Configure is writing.** The integration never sends two changes at the same time, but it cannot stop someone else from writing at the same moment. It would see the difference and stop; it could not prevent it. Wait until Configure has finished.
+
 **Save the configuration of the EcoDevices 3 from its web interface before the first use.** The routes used to write scenes and rules are not in the API documentation of the manufacturer.
 
 **Turning off the periodic reading.** Once the push is in use, the reading every 5 seconds can be turned off: **Settings → Devices & services → GCE EcoDevices 3 → ⋮ → System options → Enable polling for changes**. This is a standard setting of Home Assistant. Think before doing so: a push is only sent for the relays and inputs you ticked, so powers, counters, teleinformation and water are then only refreshed when one of them changes, and a push lost on the network is never caught up.
