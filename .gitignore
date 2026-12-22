@@ -19,4 +19,4 @@ htmlcov/
 *.local.json
 
 # Documents of GCE Electronics: kept on the workstation, not published
-docs/gce/**/*.pdf
+docs/gce/
