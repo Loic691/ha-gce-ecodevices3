@@ -10,6 +10,10 @@ Product information and pictures: [GCE Electronics](https://www.gce-electronics.
 
 ---
 
+> [!IMPORTANT]
+> ## Third-party integration
+> This is a community project. It is **not developed, endorsed or supported by GCE Electronics**. Do not contact GCE for support about this integration: use the [issue tracker](https://github.com/Loic691/ha-gce-ecodevices3/issues) instead.
+
 > [!NOTE]
 > ## One device, set up from the interface
 > The integration creates **one** Home Assistant device per EcoDevices 3 (plus one per X-8R extension), names everything from what is configured on the device, and needs no YAML.
