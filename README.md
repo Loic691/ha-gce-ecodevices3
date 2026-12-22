@@ -302,7 +302,7 @@ Entity names depend on the names set on your device.
 
 | Limitation | Impact | Workaround |
 |---|---|---|
-| No push from the device | Values are at most 10 seconds old | None needed for energy monitoring |
+| The device sends no push until one is set up | Values are at most 10 seconds old | None needed for energy monitoring. For relays and inputs, set a push with **Configure**: see [Faster detection with a push](#-pulse-inputs) |
 | No mDNS or SSDP | Automatic discovery is not guaranteed | Use **Add integration**, which searches the network |
 | Discovery uses UDP port 30303 on Home Assistant | The search fails while another program uses that port | Close the GCE scan tool if it runs on the same machine |
 | Counters are read when the entry is loaded | A counter created on the device does not appear by itself | Reload the entry |
