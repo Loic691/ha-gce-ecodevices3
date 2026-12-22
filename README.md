@@ -66,7 +66,7 @@ For each of the 8 clamp inputs: power and current, plus apparent power and power
 
 Every counter of the device becomes an ever-increasing index, usable in the Energy dashboard: energy in kWh, or volume in litres for a water meter on a pulse input. Counters that only repeat the teleinformation, and counters still at 0, are disabled by default.
 
-A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3: the quantity counted for one pulse must match your meter, which sends one pulse per litre, per 10 litres or per m³ depending on the model.
+A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3, in **Configuration > Entrées > Impulsions**: the value entered there is the volume in litres counted for one pulse, and must match your meter (`1` for one pulse per litre, `10` for one pulse per 10 litres, `0.1` for one pulse per 100 millilitres).
 
 ### 🎚 Relays and X-8R extensions
 
