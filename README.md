@@ -8,6 +8,7 @@
 [![Home Assistant](https://img.shields.io/badge/Home_Assistant-2026.12+-41BDF5.svg?logo=home-assistant)](https://www.home-assistant.io/)
 [![Community Forum](https://img.shields.io/badge/Community-Forum_HACF-41BDF5.svg)](https://forum.hacf.fr/t/gce-ecodevice-3-rt3/85171)
 [![Discussions](https://img.shields.io/badge/Community-Discussions-blue.svg)](https://github.com/Loic691/ha-gce-ecodevices3/discussions)
+[![Donate](https://img.shields.io/badge/Donate-PayPal-00457C.svg?logo=paypal)](https://paypal.me/loic691ha)
 
 **Local, cloud-free** Home Assistant integration for the GCE Electronics EcoDevices 3 energy monitor: clamp inputs, Linky teleinformation, counters, relays and X-8R extensions, straight from the device's own API.
 
