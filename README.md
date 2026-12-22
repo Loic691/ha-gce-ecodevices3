@@ -68,6 +68,8 @@ Every counter of the device becomes an ever-increasing index, usable in the Ener
 
 Each counter also gets a **cost** sensor in euros. The EcoDevices 3 computes it itself from the tariffs entered in **Configuration > Tarif** (in hundredths of a cent: `1344` for 13.44 cents per kWh) and from the tariff linked to the counter; the integration only reports that running total, to the cent. With the tariff mode left on automatic, the device follows the tariff period announced by the meter. A cost sensor is disabled by default while the counter has never cost anything. Checked on electricity counters; water and gas costs were not tried on a real device.
 
+Counters in use also report what they measured and cost **since midnight** (energy in kWh or volume in litres, and cost in euros). These totals come from the history kept by the device and are read every five minutes, only for counters that are neither a copy of the meter indexes nor still at 0.
+
 Each tariff priced per kWh on the device also gets a sensor in EUR/kWh, disabled by default. Water and gas tariffs get none: the unit the device reports for them could not be checked.
 
 A pulse input linked to a counter in litres also gets an instantaneous **flow** sensor, in L/min. The link is read from the device configuration (the counter the input feeds and its unit), never guessed from a name. Volume and flow depend on how the pulse input is set up on the EcoDevices 3, in **Configuration > Entrées > Impulsions**: the value entered there is the volume in litres counted for one pulse, and must match your meter (`1` for one pulse per litre, `10` for one pulse per 10 litres, `0.1` for one pulse per 100 millilitres).
@@ -131,7 +133,7 @@ The device is identified by its **MAC address**, not by its IP address. It works
 
 ### About automatic discovery
 
-The EcoDevices 3 does not announce itself with the standard mDNS or SSDP protocols. It only answers a non-standard search protocol on UDP port 30303: the announce protocol of the Microchip TCP/IP stack, the one the "Microchip TCP/IP Discoverer" tool uses. Its MAC address also starts with the Microchip prefix `00:04:A3`. Consequences:
+The EcoDevices 3 does not announce itself with the standard mDNS or SSDP protocols. It only answers a non-standard search protocol on UDP port 30303: the announce protocol of the Microchip TCP/IP stack, the one the "Microchip TCP/IP Discoverer" tool uses. Its MAC address also starts with the Microchip prefix `00:04:A3`. This is a choice of the manufacturer, not a limit of the hardware: the device runs on an STM32H7 microcontroller (STMicroelectronics) and its firmware is built on the CycloneTCP network stack, which ships with an mDNS and DNS-SD responder that is simply not enabled in this firmware. Consequences:
 
 - searching from **Add integration** works in every case, as long as Home Assistant and the device are on the same network segment;
 - the automatic **Discovered** card relies on Home Assistant's own network watch, which only notices devices that have a name on your network. That is usually the case for a device using DHCP, and usually not for a device with a fixed address set on the device itself.
@@ -155,7 +157,8 @@ Automatic discovery works, but it is **not guaranteed**.
 | Data | Read every | Notes |
 |---|---|---|
 | Clamp inputs, voltage, relays, teleinformation frame | 5 seconds | One request per object |
-| Counters, teleinformation status | 30 seconds | They change slowly |
+| Counters, tariffs, teleinformation status | 30 seconds | They change slowly |
+| Totals of the day (consumption and cost) | 5 minutes | Two requests per counter in use |
 | List of counters and extensions | When the entry is loaded | Reload the entry after adding an extension |
 
 The interval is fixed. To choose your own, use the standard Home Assistant method: turn off polling in the system options of the integration entry, then call the `homeassistant.update_entity` action from an automation:
@@ -217,6 +220,7 @@ Entity names depend on the names set on your device.
 | No mDNS or SSDP | Automatic discovery is not guaranteed | Use **Add integration**, which searches the network |
 | Discovery uses UDP port 30303 on Home Assistant | The search fails while another program uses that port | Close the GCE scan tool if it runs on the same machine |
 | Extensions are read when the entry is loaded | A new X-8R does not appear by itself | Reload the entry |
+| The history route of firmware 1.4.0 sometimes sends a second, unsolicited answer | A total of the day may miss one reading: the last value is kept and the failure is counted | Nothing to do: the request is retried, then read again five minutes later. The diagnostic sensor **Daily totals read failures** (disabled by default) shows how often it happens |
 | Names are read when the entry is loaded | A relay, input or counter renamed on the device keeps its old name | Reload the entry |
 | No firmware update entity | GCE publishes no machine-readable list of versions | Check the GCE forum |
 | Counters set to m³ on the device are not read yet | A gas or water counter in m³ gets no sensor | Set the counter to litres on the EcoDevices 3, or open an issue |
@@ -245,6 +249,10 @@ This is user experience with firmware 1.4.0, not an official GCE procedure.
 - To recover, hold the **recovery** button on the front panel while powering the device on.
 - In recovery mode the device takes an address **from DHCP**, even when a fixed address is set in its configuration, and serves a recovery page from which the firmware files can be uploaded.
 - Once the device is back, the integration finds it at its address again by itself.
+
+### Totals of the day are late or unknown
+
+Firmware 1.4.0 has a bug in the route that gives the history of a counter: it sometimes answers twice to one request, and the reading fails. The integration retries, keeps the last total when the reading still fails, and counts the failure in the diagnostic sensor **Daily totals read failures**. A total that stays unknown after midnight means the first reading of the new day failed: it comes back by itself within five minutes. The indexes, powers and relays do not use that route and are not affected.
 
 ### Debug logging
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 from typing import override
 
@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     EcoDevices3AuthError,
@@ -21,8 +22,10 @@ from .api import (
 )
 from .const import DEFAULT_NAME, DOMAIN, MANUFACTURER, MODEL
 from .models import (
+    DailyTotals,
     Ed3Data,
     LoggerConfig,
+    LoggerKind,
     LoggerState,
     SystemInfo,
     Tariff,
@@ -40,6 +43,8 @@ _LOGGER = logging.getLogger(__name__)
 UPDATE_INTERVAL = timedelta(seconds=5)
 # Counters and diagnostics only move slowly: they are read less often than the measurements.
 LOGGERS_INTERVAL = timedelta(seconds=30)
+# Totals of the day cost two requests per counter: they are read every few minutes.
+DAILY_INTERVAL = timedelta(minutes=5)
 # How often an unreachable device is searched for on the network.
 SEARCH_INTERVAL = timedelta(minutes=5)
 
@@ -61,6 +66,10 @@ class EcoDevices3Data:
     """State of the counters, keyed by counter identifier."""
     tariffs: dict[int, Tariff]
     """Tariffs entered on the device, keyed by tariff identifier."""
+    daily: dict[int, DailyTotals]
+    """Totals of the day of the counters in use, keyed by counter identifier."""
+    daily_failures: int
+    """Number of totals of the day the device failed to give since the entry was loaded."""
 
 
 class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
@@ -106,6 +115,9 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self._tic_config: TicConfig | None = None
         self._logger_states: dict[int, LoggerState] = {}
         self._tariffs: dict[int, Tariff] = {}
+        self._daily: dict[int, DailyTotals] = {}
+        self._daily_failures = 0
+        self._next_daily = 0.0
         self._next_slow = 0.0
         self._has_x8r: bool | None = None
 
@@ -131,6 +143,10 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             if self._has_x8r is None:
                 # Extensions are not added while running: a device without one is not asked again.
                 self._has_x8r = bool(x8r)
+            if now >= self._next_daily:
+                # Last, once the device has answered: it is known to be reachable.
+                await self._async_read_daily()
+                self._next_daily = now + DAILY_INTERVAL.total_seconds()
         except EcoDevices3AuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -149,7 +165,48 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             x8r=x8r,
             logger_states=self._logger_states,
             tariffs=self._tariffs,
+            daily=self._daily,
+            daily_failures=self._daily_failures,
         )
+
+    def daily_loggers(self) -> tuple[LoggerConfig, ...]:
+        """Return the counters whose totals of the day are read.
+
+        Counters fed by the meter repeat its own indexes and unused ones stay
+        at 0: asking the device for their history would load it for nothing.
+        """
+        return tuple(
+            logger
+            for logger in self.loggers
+            if logger.unit is not None
+            and logger.kind is not LoggerKind.TIC
+            and (state := self._logger_states.get(logger.logger_id)) is not None
+            and state.index
+        )
+
+    async def _async_read_daily(self) -> None:
+        """Read the totals of the day; a counter that fails keeps its last totals."""
+        start: datetime = dt_util.start_of_local_day()
+        loggers = self.daily_loggers()
+        wanted = {logger.logger_id for logger in loggers}
+        daily = {ident: totals for ident, totals in self._daily.items() if ident in wanted}
+        for logger in loggers:
+            try:
+                quantity = await self.client.async_get_daily_log(logger.logger_id, start)
+                cost = await self.client.async_get_daily_log(logger.logger_id, start, euros=True)
+            except EcoDevices3ResponseError:
+                # The history route of firmware 1.4.0 is not reliable: not a reason
+                # to make every entity unavailable.
+                self._daily_failures += 1
+                continue
+            except EcoDevices3ConnectionError:
+                # The device stopped answering: the other counters are not asked.
+                self._daily_failures += 1
+                break
+            daily[logger.logger_id] = DailyTotals(
+                day=start.date(), quantity=quantity.total, cost=cost.total
+            )
+        self._daily = daily
 
     async def _async_look_for_device(self) -> None:
         """Search the network for a device that stopped answering, at most now and then.

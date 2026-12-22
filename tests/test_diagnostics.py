@@ -43,6 +43,9 @@ async def test_diagnostics_hide_what_is_private(hass: HomeAssistant) -> None:
     assert diagnostics["tic"]["values"]["EAST"] == tic["EAST"]
     assert len(diagnostics["ed3"]["tores"]) == 8
     assert len(diagnostics["loggers"]) == len(diagnostics["logger_states"]) == 21
+    assert len(diagnostics["tariffs"]) == 14
+    assert len(diagnostics["daily"]) == 9
+    assert diagnostics["daily_failures"] == 0
 
 
 async def test_diagnostics_of_a_bare_device(hass: HomeAssistant) -> None:

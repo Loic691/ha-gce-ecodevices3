@@ -42,6 +42,9 @@ async def async_get_config_entry_diagnostics(
             "tic": None if data.tic is None else asdict(data.tic),
             "x8r": [asdict(extension) for extension in data.x8r],
             "logger_states": [asdict(state) for state in data.logger_states.values()],
+            "tariffs": [asdict(tariff) for tariff in data.tariffs.values()],
+            "daily": {str(ident): asdict(totals) for ident, totals in data.daily.items()},
+            "daily_failures": data.daily_failures,
         },
         TO_REDACT,
     )

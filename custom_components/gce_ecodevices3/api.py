@@ -371,11 +371,14 @@ class EcoDevices3Client:
             )
         return tariffs
 
-    async def async_get_daily_log(self, logger_id: int, start: datetime) -> PeriodLog:
+    async def async_get_daily_log(
+        self, logger_id: int, start: datetime, *, euros: bool = False
+    ) -> PeriodLog:
         """Return the hourly consumption of a counter for the day starting at ``start``.
 
-        Values are in kWh. ``start`` must be timezone aware; the device returns
-        the values logged from that instant.
+        Values are in kWh for an energy counter and in litres for a water one,
+        or in euros with ``euros``. ``start`` must be timezone aware; the device
+        returns the values logged from that instant.
         """
         items = _mappings(
             await self._request(
@@ -385,7 +388,7 @@ class EcoDevices3Client:
                     "debut": str(int(start.timestamp())),
                     "preset": "jour",
                     "mode": "index",
-                    "unite": "kwh",
+                    "unite": "euro" if euros else "kwh",
                 },
                 attempts=_PERIOD_LOG_ATTEMPTS,
             )

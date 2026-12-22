@@ -82,17 +82,29 @@
   },
   "entity": {
     "sensor": {
+      "daily_failures": {
+        "name": "Daily totals read failures"
+      },
       "error_status": {
         "name": "Error status"
-      },
-      "logger_energy": {
-        "name": "{name} energy"
       },
       "logger_cost": {
         "name": "{name} cost"
       },
+      "logger_cost_today": {
+        "name": "{name} cost today"
+      },
+      "logger_energy": {
+        "name": "{name} energy"
+      },
+      "logger_energy_today": {
+        "name": "{name} energy today"
+      },
       "logger_water": {
         "name": "{name} volume"
+      },
+      "logger_water_today": {
+        "name": "{name} volume today"
       },
       "pulse_flow": {
         "name": "{name} flow"

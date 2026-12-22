@@ -341,6 +341,15 @@ async def test_daily_log_retries_the_double_response(
     }
 
 
+async def test_daily_log_in_euros(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """The cost of the day is asked with its own unit."""
+    fake_ed3.add(LOG_PATH, SINGLE_RESPONSE, option="filter_logs")
+
+    await client.async_get_daily_log(851979, DAY, euros=True)
+
+    assert fake_ed3.requests[0][1]["unite"] == "euro"
+
+
 async def test_daily_log_gives_up_after_five_attempts(
     fake_ed3: FakeEd3, client: EcoDevices3Client
 ) -> None:

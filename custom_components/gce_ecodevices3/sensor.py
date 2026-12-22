@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final, override
 
 from homeassistant.components.sensor import (
@@ -26,10 +27,12 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator, EcoDevices3Data
 from .entity import EcoDevices3Entity
 from .models import (
+    DailyTotals,
     LoggerConfig,
     LoggerKind,
     LoggerUnit,
@@ -155,6 +158,14 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         value_fn=lambda data: _tic_config(data, lambda config: config.corrupted_frames),
     ),
     DeviceSensorDescription(
+        key="daily_failures",
+        translation_key="daily_failures",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_registry_enabled_default=False,
+        value_fn=lambda data: data.daily_failures,
+    ),
+    DeviceSensorDescription(
         key="tic_tempo_today",
         translation_key="tic_tempo_today",
         device_class=SensorDeviceClass.ENUM,
@@ -260,6 +271,9 @@ async def async_setup_entry(
         for logger in coordinator.loggers
         if logger.unit is not None
     )
+    for logger in coordinator.daily_loggers():
+        entities.append(LoggerDailySensor(coordinator, logger))
+        entities.append(LoggerDailyCostSensor(coordinator, logger))
     entities.extend(
         TariffSensor(coordinator, tariff)
         for tariff in coordinator.data.tariffs.values()
@@ -699,6 +713,85 @@ class LoggerCostSensor(EcoDevices3Entity, SensorEntity):
         if state is None or state.price_index is None or state.price_index < 0:
             return None
         return state.price_index / _CENTS_PER_EURO
+
+
+class _LoggerDailyBase(EcoDevices3Entity, SensorEntity):
+    """What one counter did since the start of the day, as logged by the device."""
+
+    def __init__(
+        self, coordinator: EcoDevices3Coordinator, logger: LoggerConfig, suffix: str
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, f"logger_{logger.position}_{suffix}")
+        self._logger_id = logger.logger_id
+        self._attr_translation_placeholders = {
+            "name": logger.name or f"{logger.position + 1}",
+        }
+
+    def _totals(self) -> DailyTotals | None:
+        """Return the totals of the current day; those of a past day are not reported."""
+        totals = self.coordinator.data.daily.get(self._logger_id)
+        if totals is None or totals.day != dt_util.now().date():
+            return None
+        return totals
+
+
+class LoggerDailySensor(_LoggerDailyBase):
+    """The consumption of one counter since the start of the day."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+
+    def __init__(self, coordinator: EcoDevices3Coordinator, logger: LoggerConfig) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, logger, "today")
+        if logger.unit is LoggerUnit.LITER:
+            self._attr_translation_key = "logger_water_today"
+            self._attr_device_class = SensorDeviceClass.WATER
+            self._attr_native_unit_of_measurement = UnitOfVolume.LITERS
+            self._attr_suggested_display_precision = 0
+        else:
+            self._attr_translation_key = "logger_energy_today"
+            self._attr_device_class = SensorDeviceClass.ENERGY
+            self._attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+            self._attr_suggested_display_precision = 2
+
+    @property
+    @override
+    def native_value(self) -> float | None:
+        """Return the consumption of the day, in kWh or L."""
+        totals = self._totals()
+        return None if totals is None else totals.quantity
+
+
+class LoggerDailyCostSensor(_LoggerDailyBase):
+    """The cost of one counter since the start of the day."""
+
+    _attr_translation_key = "logger_cost_today"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_native_unit_of_measurement = _EURO
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: EcoDevices3Coordinator, logger: LoggerConfig) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, logger, "cost_today")
+        # A counter without a tariff on the device never costs anything.
+        state = coordinator.data.logger_states.get(logger.logger_id)
+        if state is None or not state.price_index:
+            self._attr_entity_registry_enabled_default = False
+
+    @property
+    @override
+    def native_value(self) -> float | None:
+        """Return the cost of the day, in euros."""
+        totals = self._totals()
+        return None if totals is None else totals.cost
+
+    @property
+    @override
+    def last_reset(self) -> datetime | None:
+        """Return the start of the day the cost belongs to."""
+        return dt_util.start_of_local_day()
 
 
 class TariffSensor(EcoDevices3Entity, SensorEntity):

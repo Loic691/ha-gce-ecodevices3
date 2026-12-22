@@ -7,6 +7,7 @@ or not a valid number is ``None``: it is never replaced by ``0``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from enum import IntEnum, StrEnum
 
 # An object identifier is ``(object type << 16) + index``.
@@ -220,6 +221,18 @@ class PeriodLog:
     timestamps: tuple[int | None, ...]
     total: float | None
     """Total over the period, in the requested unit."""
+
+
+@dataclass(frozen=True, slots=True)
+class DailyTotals:
+    """What one counter measured and cost since the start of a day."""
+
+    day: date
+    """Local day the totals belong to."""
+    quantity: float | None
+    """Consumption of the day, in kWh or L depending on the counter unit."""
+    cost: float | None
+    """Cost of the day, in euros."""
 
 
 @dataclass(frozen=True, slots=True)

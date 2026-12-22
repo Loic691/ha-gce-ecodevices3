@@ -41,6 +41,15 @@ LOGGERS_PATH = "/api/object/core_logger"
 LOGGER_STATES = (LOGGERS_PATH, "filter_state")
 X8R_PATH = "/api/ebx/x8r"
 TARIFFS_PATH = "/api/object/tarif"
+# Totals of the day answered for every counter, unless a test says otherwise.
+DAILY_QUANTITY = 3.5
+DAILY_COST = 0.42
+
+
+def daily_path(position: int) -> tuple[str, str]:
+    """Return the route of the history of one counter."""
+    return (f"{LOGGERS_PATH}/{851968 + position}", "filter_logs")
+
 
 _FIXTURES: dict[str | tuple[str, str], str] = {
     ED3_PATH: "ed3.json",
@@ -91,6 +100,9 @@ def patch_system_info(
             mock.commands.append(path)
             return None
         option = (params or {}).get("option", "")
+        if option == "filter_logs" and (path, option) not in answers:
+            euros = (params or {}).get("unite") == "euro"
+            return [{"total_periode_log": DAILY_COST if euros else DAILY_QUANTITY}]
         answer = answers[(path, option)] if (path, option) in answers else answers[path]
         if isinstance(answer, Exception):
             raise answer

@@ -82,17 +82,29 @@
   },
   "entity": {
     "sensor": {
+      "daily_failures": {
+        "name": "Échecs de lecture des totaux du jour"
+      },
       "error_status": {
         "name": "État d'erreur"
-      },
-      "logger_energy": {
-        "name": "Énergie {name}"
       },
       "logger_cost": {
         "name": "Coût {name}"
       },
+      "logger_cost_today": {
+        "name": "Coût {name} du jour"
+      },
+      "logger_energy": {
+        "name": "Énergie {name}"
+      },
+      "logger_energy_today": {
+        "name": "Énergie {name} du jour"
+      },
       "logger_water": {
         "name": "Volume {name}"
+      },
+      "logger_water_today": {
+        "name": "Volume {name} du jour"
       },
       "pulse_flow": {
         "name": "Débit {name}"

@@ -21,10 +21,16 @@ from custom_components.gce_ecodevices3.api import (
     EcoDevices3ResponseError,
 )
 from custom_components.gce_ecodevices3.const import DOMAIN
-from custom_components.gce_ecodevices3.coordinator import LOGGERS_INTERVAL, UPDATE_INTERVAL
+from custom_components.gce_ecodevices3.coordinator import (
+    DAILY_INTERVAL,
+    LOGGERS_INTERVAL,
+    UPDATE_INTERVAL,
+)
 from custom_components.gce_ecodevices3.discovery import DiscoveredDevice
 
 from .ha_common import (
+    DAILY_COST,
+    DAILY_QUANTITY,
     ED3_PATH,
     LOGGER_STATES,
     LOGGERS_PATH,
@@ -33,6 +39,7 @@ from .ha_common import (
     TIC_CONFIG_PATH,
     TIC_PATH,
     X8R_PATH,
+    daily_path,
     ed3_payload,
     found,
     mock_entry,
@@ -108,7 +115,7 @@ async def test_single_device(hass: HomeAssistant) -> None:
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     # 6 for the device, 4 per clamp input, 51 teleinformation labels, 21 counters, 1 water flow
-    assert len(entities) == 6 + 8 * 4 + 51 + 21 * 2 + 11 + 1 + 2
+    assert len(entities) == 7 + 8 * 4 + 51 + 21 * 2 + 9 * 2 + 11 + 1 + 2
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -331,7 +338,7 @@ async def test_device_without_tic(hass: HomeAssistant) -> None:
     assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 3 + 8 * 4 + 21 * 2 + 11 + 1 + SWITCHES
+        == 4 + 8 * 4 + 21 * 2 + 9 * 2 + 11 + 1 + SWITCHES
     )
 
 
@@ -404,6 +411,105 @@ async def test_logger_costs(hass: HomeAssistant, freezer: FrozenDateTimeFactory)
     cost = hass.states.get(entity_id(hass, "logger_11_cost"))
     assert cost is not None
     assert cost.state == STATE_UNKNOWN
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_daily_totals(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Counters in use report what they measured and cost since midnight."""
+    await setup(hass)
+
+    energy = hass.states.get(entity_id(hass, "logger_11_today"))
+    assert energy is not None
+    assert float(energy.state) == pytest.approx(DAILY_QUANTITY)
+    assert energy.attributes["unit_of_measurement"] == "kWh"
+    assert energy.attributes["device_class"] == "energy"
+    assert energy.attributes["friendly_name"] == "ECODEVICES3 Tore 1 energy today"
+    water = hass.states.get(entity_id(hass, "logger_25_today"))
+    assert water is not None
+    assert water.attributes["unit_of_measurement"] == "L"
+    assert water.attributes["friendly_name"] == "ECODEVICES3 Eau volume today"
+    cost = hass.states.get(entity_id(hass, "logger_11_cost_today"))
+    assert cost is not None
+    assert float(cost.state) == pytest.approx(DAILY_COST)
+    assert cost.attributes["unit_of_measurement"] == "EUR"
+    assert cost.attributes["state_class"] == "total"
+    assert cost.attributes["last_reset"]
+    failures = hass.states.get(entity_id(hass, "daily_failures"))
+    assert failures is not None
+    assert failures.state == "0"
+
+    # Counters repeating the meter or still at 0 are not asked for their history.
+    registry = er.async_get(hass)
+    for key in ("logger_0_today", "logger_14_today", "logger_14_cost_today"):
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_{key}") is None
+
+    # A faulty answer keeps the last totals and is counted; they are read every few minutes.
+    broken: dict[str | tuple[str, str], Any] = {
+        daily_path(11): EcoDevices3ResponseError("garbled"),
+        daily_path(12): [{"total_periode_log": 9}],
+    }
+    await refresh(hass, freezer, routes=broken)
+    energy = hass.states.get(entity_id(hass, "logger_12_today"))
+    assert energy is not None
+    assert float(energy.state) == pytest.approx(DAILY_QUANTITY)
+    await refresh(hass, freezer, routes=broken, delay=DAILY_INTERVAL)
+    energy = hass.states.get(entity_id(hass, "logger_11_today"))
+    assert energy is not None
+    assert float(energy.state) == pytest.approx(DAILY_QUANTITY)
+    energy = hass.states.get(entity_id(hass, "logger_12_today"))
+    assert energy is not None
+    assert float(energy.state) == 9
+    failures = hass.states.get(entity_id(hass, "daily_failures"))
+    assert failures is not None
+    assert failures.state == "1"
+
+    # A device that stops answering there is not asked for the other counters.
+    await refresh(
+        hass,
+        freezer,
+        routes={
+            daily_path(11): EcoDevices3ConnectionError("down"),
+            daily_path(12): AssertionError("not asked"),
+        },
+        delay=DAILY_INTERVAL,
+    )
+    failures = hass.states.get(entity_id(hass, "daily_failures"))
+    assert failures is not None
+    assert failures.state == "2"
+    power = hass.states.get(entity_id(hass, "tore_1_power"))
+    assert power is not None
+    assert power.state != STATE_UNAVAILABLE
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_daily_totals_of_a_past_day(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Totals read yesterday are not shown as those of today."""
+    await setup(hass)
+    await refresh(
+        hass,
+        freezer,
+        routes={daily_path(11): EcoDevices3ResponseError("garbled")},
+        delay=timedelta(days=1),
+    )
+    energy = hass.states.get(entity_id(hass, "logger_11_today"))
+    assert energy is not None
+    assert energy.state == STATE_UNKNOWN
+    cost = hass.states.get(entity_id(hass, "logger_11_cost_today"))
+    assert cost is not None
+    assert cost.state == STATE_UNKNOWN
+
+
+async def test_daily_cost_is_disabled_without_tariff(hass: HomeAssistant) -> None:
+    """The cost of the day follows the cost sensor: disabled while nothing was ever charged."""
+    states = payload_of(LOGGER_STATES)
+    states[11]["indexprix"] = 264
+    await setup(hass, routes={LOGGER_STATES: states})
+    assert not disabled(hass, "logger_11_today")
+    assert not disabled(hass, "logger_11_cost_today")
+    assert disabled(hass, "logger_12_cost_today")
+    assert disabled(hass, "daily_failures")
 
 
 async def test_tariffs_are_disabled_by_default(hass: HomeAssistant) -> None:
@@ -486,7 +592,7 @@ async def test_device_without_counters(hass: HomeAssistant) -> None:
     registry = er.async_get(hass)
     assert (
         len(er.async_entries_for_config_entry(registry, entry.entry_id))
-        == 6 + 8 * 4 + 51 + SWITCHES
+        == 7 + 8 * 4 + 51 + SWITCHES
     )
 
 
