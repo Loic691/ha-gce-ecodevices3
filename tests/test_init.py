@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, patch
+
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 import pytest
 
@@ -13,8 +16,12 @@ from custom_components.gce_ecodevices3.api import (
     EcoDevices3Error,
     EcoDevices3ResponseError,
 )
+from custom_components.gce_ecodevices3.discovery import (
+    DiscoveredDevice,
+    EcoDevices3DiscoveryError,
+)
 
-from .ha_common import OTHER_MAC, mock_entry, patch_system_info, system_info
+from .ha_common import OTHER_MAC, found, mock_entry, patch_system_info, system_info
 
 
 async def test_setup_and_unload(hass: HomeAssistant) -> None:
@@ -94,3 +101,51 @@ async def test_setup_starts_reauth_when_first_read_is_refused(hass: HomeAssistan
     assert entry.state is ConfigEntryState.SETUP_ERROR
     flows = hass.config_entries.flow.async_progress()
     assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
+
+
+@pytest.mark.parametrize("first", [EcoDevices3ConnectionError("x"), system_info(OTHER_MAC)])
+async def test_setup_follows_a_device_that_moved(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice], first: Exception | object
+) -> None:
+    """A device found at another address is used there and its address is stored."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    discovered.append(found(host="192.0.2.77", port=8080))
+    with patch_system_info() as mock:
+        mock.side_effect = [first, system_info()]
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data[CONF_HOST] == "192.0.2.77"
+    assert entry.data[CONF_PORT] == 8080
+    assert entry.runtime_data.client.base_url == "http://192.0.2.77:8080"
+
+
+async def test_setup_retries_when_device_is_found_at_same_address(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice]
+) -> None:
+    """A device that answers the search but not HTTP is simply retried later."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    discovered.extend([found(host="192.0.2.99", mac=OTHER_MAC), found()])
+    with patch_system_info(EcoDevices3ConnectionError("x")):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.data[CONF_HOST] == "192.0.2.10"
+
+
+async def test_setup_survives_a_search_that_cannot_run(hass: HomeAssistant) -> None:
+    """A busy search port does not change the outcome of the setup."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    with (
+        patch(
+            "custom_components.gce_ecodevices3.discovery.async_discover",
+            AsyncMock(side_effect=EcoDevices3DiscoveryError("busy")),
+        ),
+        patch_system_info(EcoDevices3ConnectionError("x")),
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY

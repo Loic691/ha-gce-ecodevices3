@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qsl, urlsplit
 
 import aiohttp
 import pytest
 
 from custom_components.gce_ecodevices3.api import EcoDevices3Client
+from custom_components.gce_ecodevices3.discovery import DiscoveredDevice
 
 API_KEY = "test-api-key"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -97,3 +99,20 @@ async def session() -> AsyncIterator[aiohttp.ClientSession]:
 def client(fake_ed3: FakeEd3, session: aiohttp.ClientSession) -> EcoDevices3Client:
     """Provide a client talking to the fake device."""
     return EcoDevices3Client(session, "127.0.0.1", API_KEY, port=fake_ed3.port, request_timeout=2)
+
+
+_REAL_NETWORK_TESTS = {"test_api", "test_discovery"}
+
+
+@pytest.fixture(autouse=True)
+def discovered(request: pytest.FixtureRequest) -> Iterator[list[DiscoveredDevice]]:
+    """Replace the network search; tests add to the list the devices it must find."""
+    devices: list[DiscoveredDevice] = []
+    if request.module.__name__.rpartition(".")[2] in _REAL_NETWORK_TESTS:
+        yield devices
+        return
+    with patch(
+        "custom_components.gce_ecodevices3.discovery.async_discover",
+        AsyncMock(side_effect=lambda *_args, **_kwargs: list(devices)),
+    ):
+        yield devices

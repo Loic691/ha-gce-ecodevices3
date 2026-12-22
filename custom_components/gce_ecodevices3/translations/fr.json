@@ -2,6 +2,7 @@
   "config": {
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
+      "not_ecodevices3": "L'appareil vu sur le réseau n'est pas un EcoDevices 3.",
       "reauth_successful": "La nouvelle clé API a été enregistrée.",
       "reconfigure_successful": "La nouvelle adresse a été enregistrée.",
       "wrong_device": "L'appareil à cette adresse n'est pas celui qui a été configuré (adresse MAC différente)."
@@ -12,7 +13,41 @@
       "invalid_host": "Ce n'est pas un nom d'hôte ou une adresse IP valide.",
       "invalid_response": "L'appareil a répondu, mais pas comme un EcoDevices 3. Vérifiez l'adresse et la version du firmware."
     },
+    "flow_title": "{name} ({host})",
     "step": {
+      "discovered": {
+        "data": {
+          "api_key": "Clé API"
+        },
+        "data_description": {
+          "api_key": "Une clé créée dans l'interface web de l'EcoDevices 3."
+        },
+        "description": "Un EcoDevices 3 a été trouvé à l'adresse {host}. Saisissez l'une de ses clés API.",
+        "title": "Clé API de {name}"
+      },
+      "manual": {
+        "data": {
+          "api_key": "Clé API",
+          "host": "Hôte",
+          "port": "Port"
+        },
+        "data_description": {
+          "api_key": "Une clé créée dans l'interface web de l'EcoDevices 3.",
+          "host": "Nom d'hôte ou adresse IP de l'EcoDevices 3.",
+          "port": "Port HTTP de l'interface web (80 sauf si vous l'avez changé)."
+        },
+        "description": "Saisissez l'adresse de votre GCE EcoDevices 3 et l'une de ses clés API.",
+        "title": "Connexion à l'EcoDevices 3"
+      },
+      "pick_device": {
+        "data": {
+          "device": "Appareil"
+        },
+        "data_description": {
+          "device": "Les appareils qui ont répondu à la recherche sur le réseau."
+        },
+        "title": "Choisissez votre EcoDevices 3"
+      },
       "reauth_confirm": {
         "data": {
           "api_key": "Clé API"
@@ -36,18 +71,12 @@
         "title": "Changer l'adresse"
       },
       "user": {
-        "data": {
-          "api_key": "Clé API",
-          "host": "Hôte",
-          "port": "Port"
+        "description": "Choisissez un appareil trouvé sur le réseau, ou saisissez une adresse vous-même.",
+        "menu_options": {
+          "manual": "Saisir l'adresse à la main",
+          "pick_device": "Utiliser un appareil trouvé sur le réseau"
         },
-        "data_description": {
-          "api_key": "Une clé créée dans l'interface web de l'EcoDevices 3.",
-          "host": "Nom d'hôte ou adresse IP de l'EcoDevices 3.",
-          "port": "Port HTTP de l'interface web (80 sauf si vous l'avez changé)."
-        },
-        "description": "Saisissez l'adresse de votre GCE EcoDevices 3 et l'une de ses clés API.",
-        "title": "Connexion à l'EcoDevices 3"
+        "title": "EcoDevices 3 trouvé sur votre réseau"
       }
     }
   },

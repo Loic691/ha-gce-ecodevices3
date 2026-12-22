@@ -7,7 +7,7 @@ from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import CONF_HOST, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -22,8 +22,9 @@ from custom_components.gce_ecodevices3.api import (
 )
 from custom_components.gce_ecodevices3.const import DOMAIN
 from custom_components.gce_ecodevices3.coordinator import UPDATE_INTERVAL
+from custom_components.gce_ecodevices3.discovery import DiscoveredDevice
 
-from .ha_common import MAC, ed3_payload, mock_entry, patch_system_info
+from .ha_common import MAC, ed3_payload, found, mock_entry, patch_system_info
 
 TORE_ARRAYS = (
     "ToreName",
@@ -213,3 +214,30 @@ async def test_refused_key_during_update_starts_reauth(
     await refresh(hass, freezer, EcoDevices3AuthError("x"))
     flows = hass.config_entries.flow.async_progress()
     assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
+
+
+async def test_running_device_that_moves_is_followed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, discovered: list[DiscoveredDevice]
+) -> None:
+    """A device that stops answering is searched for, then reloaded at its new address."""
+    entry = await setup(hass)
+    power = entity_id(hass, "tore_1_power")
+
+    # First failure: searched, not found. Second one: no new search so soon.
+    await refresh(hass, freezer, EcoDevices3ConnectionError("x"))
+    discovered.append(found(host="192.0.2.77"))
+    await refresh(hass, freezer, EcoDevices3ConnectionError("x"))
+    assert entry.data[CONF_HOST] == "192.0.2.10"
+
+    freezer.tick(timedelta(minutes=5))
+    with patch_system_info(ed3=EcoDevices3ConnectionError("x")):
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert entry.data[CONF_HOST] == "192.0.2.77"
+
+    with patch_system_info():
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await refresh(hass, freezer)
+    state = hass.states.get(power)
+    assert state is not None
+    assert float(state.state) == 564

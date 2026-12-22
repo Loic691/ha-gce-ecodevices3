@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import SOURCE_USER
-from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT
+from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
+from homeassistant.const import CONF_API_KEY, CONF_DEVICE, CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 import pytest
 
 from custom_components.gce_ecodevices3.api import (
@@ -15,8 +16,19 @@ from custom_components.gce_ecodevices3.api import (
     EcoDevices3ResponseError,
 )
 from custom_components.gce_ecodevices3.const import DOMAIN
+from custom_components.gce_ecodevices3.discovery import DiscoveredDevice
 
-from .ha_common import MAC, OTHER_MAC, USER_INPUT, mock_entry, patch_system_info, system_info
+from .ha_common import (
+    MAC,
+    OTHER_MAC,
+    USER_INPUT,
+    found,
+    mock_entry,
+    patch_system_info,
+    system_info,
+)
+
+DHCP = DhcpServiceInfo(ip="192.0.2.10", hostname="ecodevices3", macaddress="0004a3000001")
 
 ERRORS = [
     (EcoDevices3AuthError("x"), "invalid_auth"),
@@ -29,7 +41,7 @@ async def test_user_flow(hass: HomeAssistant) -> None:
     """A device is added with its MAC address as unique id."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    assert result["step_id"] == "manual"
     assert result["errors"] == {}
 
     with patch_system_info():
@@ -225,3 +237,137 @@ async def test_reconfigure_flow_wrong_device(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "wrong_device"
     assert entry.data == USER_INPUT
+
+
+async def test_user_flow_with_devices_found(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice]
+) -> None:
+    """A device found on the network only needs its API key."""
+    discovered.append(found(port=8080))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["pick_device", "manual"]
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "pick_device"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "pick_device"
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_DEVICE: MAC})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "discovered"
+    assert result["description_placeholders"] == {"name": "ECODEVICES3", "host": "192.0.2.10"}
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "test-api-key"}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "ECODEVICES3"
+    assert result["data"] == {**USER_INPUT, CONF_PORT: 8080}
+    assert result["result"].unique_id == MAC
+
+
+async def test_user_flow_manual_despite_devices_found(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice]
+) -> None:
+    """The address can still be typed when devices were found."""
+    discovered.append(found(host="192.0.2.50", mac=OTHER_MAC))
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "manual"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "manual"
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_user_flow_hides_configured_devices(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice]
+) -> None:
+    """A device already configured is not offered again."""
+    mock_entry().add_to_hass(hass)
+    discovered.append(found())
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "manual"
+
+
+@pytest.mark.parametrize(("error", "reason"), ERRORS)
+async def test_discovered_errors_then_recovers(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice], error: EcoDevices3Error, reason: str
+) -> None:
+    """A failure keeps the API key form open."""
+    discovered.append(found())
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP
+    )
+    assert result["step_id"] == "discovered"
+    with patch_system_info(error):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "test-api-key"}
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": reason}
+
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "test-api-key"}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == USER_INPUT
+
+
+async def test_discovered_wrong_device(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice]
+) -> None:
+    """The web interface must belong to the device that answered the search."""
+    discovered.append(found())
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP
+    )
+    with patch_system_info(system_info(OTHER_MAC)):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_KEY: "test-api-key"}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_device"
+
+
+async def test_dhcp_flow_ignores_other_products(
+    hass: HomeAssistant, discovered: list[DiscoveredDevice]
+) -> None:
+    """A device with the same MAC prefix that is not an EcoDevices 3 is dropped."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_ecodevices3"
+
+    discovered.append(found(mac=OTHER_MAC))
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_ecodevices3"
+
+
+async def test_dhcp_flow_updates_known_device(hass: HomeAssistant) -> None:
+    """A configured device seen at a new address gets its address updated."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    moved = DhcpServiceInfo(ip="192.0.2.77", hostname="ecodevices3", macaddress="0004a3000001")
+    with patch_system_info():
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_DHCP}, data=moved
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "192.0.2.77"

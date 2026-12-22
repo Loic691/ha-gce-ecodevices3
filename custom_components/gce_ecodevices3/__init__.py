@@ -16,20 +16,42 @@ from .api import (
 )
 from .const import DOMAIN
 from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator
+from .models import SystemInfo
+from .scan import async_update_address
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) -> None:
-    """Set up an EcoDevices 3 from a config entry."""
+class _WrongDeviceError(Exception):
+    """Another device answers at the configured address."""
+
+
+async def _async_connect(
+    hass: HomeAssistant, entry: EcoDevices3ConfigEntry
+) -> tuple[EcoDevices3Client, SystemInfo]:
+    """Reach the device of an entry at its stored address and check it is the right one."""
     client = EcoDevices3Client(
         async_get_clientsession(hass),
         entry.data[CONF_HOST],
         entry.data[CONF_API_KEY],
         port=entry.data[CONF_PORT],
     )
+    system_info = await client.async_get_system_info()
+    if format_mac(system_info.mac) != entry.unique_id:
+        raise _WrongDeviceError
+    return client, system_info
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) -> None:
+    """Set up an EcoDevices 3 from a config entry."""
     try:
-        system_info = await client.async_get_system_info()
+        try:
+            client, system_info = await _async_connect(hass, entry)
+        except EcoDevices3ConnectionError, _WrongDeviceError:
+            # The device may have changed address: look for it on the network.
+            if not await async_update_address(hass, entry):
+                raise
+            client, system_info = await _async_connect(hass, entry)
     except EcoDevices3AuthError as err:
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -42,9 +64,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) 
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN, translation_key="invalid_response"
         ) from err
-
-    if format_mac(system_info.mac) != entry.unique_id:
-        raise ConfigEntryError(translation_domain=DOMAIN, translation_key="wrong_device")
+    except _WrongDeviceError as err:
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key="wrong_device") from err
 
     coordinator = EcoDevices3Coordinator(hass, entry, client, system_info)
     await coordinator.async_config_entry_first_refresh()

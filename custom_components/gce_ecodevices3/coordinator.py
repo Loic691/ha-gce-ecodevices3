@@ -20,6 +20,7 @@ from .api import (
 )
 from .const import DOMAIN
 from .models import Ed3Data, SystemInfo
+from .scan import async_update_address
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ _LOGGER = logging.getLogger(__name__)
 # request in a few tens of milliseconds on a local network. Five seconds keeps
 # power readings useful for automations without loading its small web server.
 UPDATE_INTERVAL = timedelta(seconds=5)
+# How often an unreachable device is searched for on the network.
+SEARCH_INTERVAL = timedelta(minutes=5)
 
 type EcoDevices3ConfigEntry = ConfigEntry[EcoDevices3Coordinator]
 
@@ -61,6 +64,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         )
         self.client = client
         self.system_info = system_info
+        self._next_search = 0.0
 
     @override
     async def _async_update_data(self) -> EcoDevices3Data:
@@ -72,9 +76,22 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
                 translation_domain=DOMAIN, translation_key="invalid_auth"
             ) from err
         except EcoDevices3ConnectionError as err:
+            await self._async_look_for_device()
             raise UpdateFailed(translation_domain=DOMAIN, translation_key="cannot_connect") from err
         except EcoDevices3ResponseError as err:
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key="invalid_response"
             ) from err
         return EcoDevices3Data(ed3=ed3)
+
+    async def _async_look_for_device(self) -> None:
+        """Search the network for a device that stopped answering, at most now and then.
+
+        When it is found at another address, the entry is updated and reloaded.
+        """
+        now = self.hass.loop.time()
+        if self._next_search > now:
+            return
+        self._next_search = now + SEARCH_INTERVAL.total_seconds()
+        if await async_update_address(self.hass, self.config_entry):
+            self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)

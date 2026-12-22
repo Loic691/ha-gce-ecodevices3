@@ -12,6 +12,7 @@ from homeassistant.const import CONF_API_KEY, CONF_HOST, CONF_PORT
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.gce_ecodevices3.const import DOMAIN
+from custom_components.gce_ecodevices3.discovery import DiscoveredDevice
 from custom_components.gce_ecodevices3.models import SystemInfo
 
 from .conftest import load_fixture
@@ -76,3 +77,8 @@ def patch_system_info(
 def mock_entry() -> MockConfigEntry:
     """Return a config entry for the fake device."""
     return MockConfigEntry(domain=DOMAIN, title="ECODEVICES3", unique_id=MAC, data=dict(USER_INPUT))
+
+
+def found(host: str = "192.0.2.10", mac: str = MAC, port: int = 80) -> DiscoveredDevice:
+    """Return a device as the network search reports it."""
+    return DiscoveredDevice(host=host, mac=mac, port=port, host_name="ECODEVICES3")

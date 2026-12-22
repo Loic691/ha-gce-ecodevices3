@@ -7,7 +7,9 @@ rules:
     status: exempt
     comment: The integration registers no custom action.
   appropriate-polling: done
-  brands: todo
+  brands:
+    status: done
+    comment: The icon ships in the brand folder of the integration.
   common-modules: done
   config-flow-test-coverage: done
   config-flow: done
@@ -53,13 +55,14 @@ rules:
   # Gold
   devices: todo
   diagnostics: todo
-  discovery-update-info: todo
+  discovery-update-info: done
   discovery:
-    status: todo
+    status: done
     comment: |
-      No mDNS service is announced by the device and SSDP got no answer.
-      The GCE scan tool uses the Microchip announce protocol on UDP 30303,
-      still to be confirmed on a real device. DHCP matching is untested.
+      The device announces no mDNS or SSDP service. It is found with the
+      announce protocol of its network stack (UDP 30303) when the integration
+      is added, and through the DHCP watcher of Home Assistant (MAC prefix,
+      then confirmed by asking the device what it is).
   docs-data-update: todo
   docs-examples: todo
   docs-known-limitations: todo

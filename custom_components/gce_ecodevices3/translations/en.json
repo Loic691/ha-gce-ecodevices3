@@ -2,6 +2,7 @@
   "config": {
     "abort": {
       "already_configured": "This device is already configured.",
+      "not_ecodevices3": "The device seen on the network is not an EcoDevices 3.",
       "reauth_successful": "The new API key was saved.",
       "reconfigure_successful": "The new address was saved.",
       "wrong_device": "The device at this address is not the one that was configured (different MAC address)."
@@ -12,7 +13,41 @@
       "invalid_host": "This is not a valid host name or IP address.",
       "invalid_response": "The device answered, but not like an EcoDevices 3. Check the address and the firmware version."
     },
+    "flow_title": "{name} ({host})",
     "step": {
+      "discovered": {
+        "data": {
+          "api_key": "API key"
+        },
+        "data_description": {
+          "api_key": "A key created in the web interface of the EcoDevices 3."
+        },
+        "description": "An EcoDevices 3 was found at {host}. Enter one of its API keys.",
+        "title": "API key of {name}"
+      },
+      "manual": {
+        "data": {
+          "api_key": "API key",
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "api_key": "A key created in the web interface of the EcoDevices 3.",
+          "host": "Host name or IP address of the EcoDevices 3.",
+          "port": "HTTP port of the web interface (80 unless you changed it)."
+        },
+        "description": "Enter the address of your GCE EcoDevices 3 and one of its API keys.",
+        "title": "Connect to the EcoDevices 3"
+      },
+      "pick_device": {
+        "data": {
+          "device": "Device"
+        },
+        "data_description": {
+          "device": "The devices that answered the network search."
+        },
+        "title": "Choose your EcoDevices 3"
+      },
       "reauth_confirm": {
         "data": {
           "api_key": "API key"
@@ -36,18 +71,12 @@
         "title": "Change the address"
       },
       "user": {
-        "data": {
-          "api_key": "API key",
-          "host": "Host",
-          "port": "Port"
+        "description": "Pick a device found on the network, or enter an address yourself.",
+        "menu_options": {
+          "manual": "Enter the address manually",
+          "pick_device": "Use a device found on the network"
         },
-        "data_description": {
-          "api_key": "A key created in the web interface of the EcoDevices 3.",
-          "host": "Host name or IP address of the EcoDevices 3.",
-          "port": "HTTP port of the web interface (80 unless you changed it)."
-        },
-        "description": "Enter the address of your GCE EcoDevices 3 and one of its API keys.",
-        "title": "Connect to the EcoDevices 3"
+        "title": "EcoDevices 3 found on your network"
       }
     }
   },
