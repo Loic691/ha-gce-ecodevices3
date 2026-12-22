@@ -1,8 +1,12 @@
 # GCE EcoDevices 3 Integration for Home Assistant
 
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Release](https://img.shields.io/github/v/release/Loic691/ha-gce-ecodevices3)](https://github.com/Loic691/ha-gce-ecodevices3/releases/latest)
+[![Hassfest](https://github.com/Loic691/ha-gce-ecodevices3/actions/workflows/hassfest.yml/badge.svg)](https://github.com/Loic691/ha-gce-ecodevices3/actions/workflows/hassfest.yml)
 [![Tests](https://github.com/Loic691/ha-gce-ecodevices3/actions/workflows/tests.yml/badge.svg)](https://github.com/Loic691/ha-gce-ecodevices3/actions/workflows/tests.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Home Assistant](https://img.shields.io/badge/Home_Assistant-2026.12+-41BDF5.svg?logo=home-assistant)](https://www.home-assistant.io/)
+[![Discussions](https://img.shields.io/badge/Community-Discussions-blue.svg)](https://github.com/Loic691/ha-gce-ecodevices3/discussions)
 
 **Local, cloud-free** Home Assistant integration for the GCE Electronics EcoDevices 3 energy monitor: clamp inputs, Linky teleinformation, counters, relays and X-8R extensions, straight from the device's own API.
 

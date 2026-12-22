@@ -32,13 +32,6 @@ jobs:
       - name: Tests
         run: pytest --cov --cov-report=term-missing
 
-  hassfest:
-    name: Home Assistant manifest check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: home-assistant/actions/hassfest@master
-
   hacs:
     name: Marketplace (HACS) validation
     runs-on: ubuntu-latest
