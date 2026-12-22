@@ -19,7 +19,7 @@ from .api import (
     EcoDevices3ResponseError,
 )
 from .const import DOMAIN
-from .models import Ed3Data, SystemInfo
+from .models import Ed3Data, LoggerConfig, LoggerState, SystemInfo, TicConfig, TicData
 from .scan import async_update_address
 
 _LOGGER = logging.getLogger(__name__)
@@ -28,6 +28,8 @@ _LOGGER = logging.getLogger(__name__)
 # request in a few tens of milliseconds on a local network. Five seconds keeps
 # power readings useful for automations without loading its small web server.
 UPDATE_INTERVAL = timedelta(seconds=5)
+# Counters and diagnostics only move slowly: they are read less often than the measurements.
+LOGGERS_INTERVAL = timedelta(seconds=30)
 # How often an unreachable device is searched for on the network.
 SEARCH_INTERVAL = timedelta(minutes=5)
 
@@ -39,6 +41,12 @@ class EcoDevices3Data:
     """Everything read from the device during one update."""
 
     ed3: Ed3Data
+    tic: TicData | None
+    """Last teleinformation frame, ``None`` when the device has no such input."""
+    tic_config: TicConfig | None
+    """Status of the teleinformation input, ``None`` when the device has no such input."""
+    logger_states: dict[int, LoggerState]
+    """State of the counters, keyed by counter identifier."""
 
 
 class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
@@ -65,12 +73,29 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self.client = client
         self.system_info = system_info
         self._next_search = 0.0
+        self.loggers: tuple[LoggerConfig, ...] = ()
+        """Configuration of the counters, read when the entry is loaded."""
+        self._loggers_known = False
+        self._tic_config: TicConfig | None = None
+        self._logger_states: dict[int, LoggerState] = {}
+        self._next_slow = 0.0
 
     @override
     async def _async_update_data(self) -> EcoDevices3Data:
         """Read the device."""
         try:
+            now = self.hass.loop.time()
+            if now >= self._next_slow:
+                if not self._loggers_known:
+                    # The list of counters does not change while running: read once.
+                    self.loggers = await self.client.async_get_loggers()
+                    self._loggers_known = True
+                self._tic_config = await self.client.async_get_tic_config()
+                if self.loggers:
+                    self._logger_states = await self.client.async_get_logger_states()
+                self._next_slow = now + LOGGERS_INTERVAL.total_seconds()
             ed3 = await self.client.async_get_ed3()
+            tic = await self.client.async_get_tic() if self._tic_config else None
         except EcoDevices3AuthError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -82,7 +107,9 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key="invalid_response"
             ) from err
-        return EcoDevices3Data(ed3=ed3)
+        return EcoDevices3Data(
+            ed3=ed3, tic=tic, tic_config=self._tic_config, logger_states=self._logger_states
+        )
 
     async def _async_look_for_device(self) -> None:
         """Search the network for a device that stopped answering, at most now and then.

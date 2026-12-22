@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 import json
 from typing import Any
@@ -34,9 +34,29 @@ def system_info(mac: str = MAC) -> SystemInfo:
     )
 
 
+ED3_PATH = "/api/object/ed3/0"
+TIC_PATH = "/api/object/tic/0"
+TIC_CONFIG_PATH = "/api/object/tic"
+LOGGERS_PATH = "/api/object/core_logger"
+LOGGER_STATES = (LOGGERS_PATH, "filter_state")
+
+_FIXTURES: dict[str | tuple[str, str], str] = {
+    ED3_PATH: "ed3.json",
+    TIC_PATH: "tic_state.json",
+    TIC_CONFIG_PATH: "tic_config.json",
+    LOGGERS_PATH: "loggers_config.json",
+    LOGGER_STATES: "loggers_state.json",
+}
+
+
+def payload_of(route: str | tuple[str, str]) -> Any:
+    """Return the captured answer of a route of the device."""
+    return json.loads(load_fixture(_FIXTURES[route]))
+
+
 def ed3_payload() -> dict[str, Any]:
     """Return the captured answer of the main device object."""
-    payload: dict[str, Any] = json.loads(load_fixture("ed3.json"))
+    payload: dict[str, Any] = payload_of(ED3_PATH)
     return payload
 
 
@@ -45,20 +65,28 @@ def patch_system_info(
     result: SystemInfo | Exception | None = None,
     *,
     ed3: dict[str, Any] | Exception | None = None,
+    routes: Mapping[str | tuple[str, str], Any] | None = None,
 ) -> Iterator[AsyncMock]:
     """Stand in for the device.
 
     ``result`` is what every client answers when asked for the device identity,
-    ``ed3`` the raw answer (or the failure) of the main device object.
+    ``ed3`` the raw answer (or the failure) of the main device object, ``routes``
+    the raw answer (or the failure) of any other route; captures are the default.
     """
     outcome = system_info() if result is None else result
-    state: dict[str, Any] | Exception = ed3_payload() if ed3 is None else ed3
+    answers: dict[str | tuple[str, str], Any] = {route: payload_of(route) for route in _FIXTURES}
+    if ed3 is not None:
+        answers[ED3_PATH] = ed3
+    answers.update(routes or {})
 
-    async def request(_client: Any, path: str, *_args: Any, **_kwargs: Any) -> Any:
-        assert path == "/api/object/ed3/0"
-        if isinstance(state, Exception):
-            raise state
-        return state
+    async def request(
+        _client: Any, path: str, params: Mapping[str, str] | None = None, **_kwargs: Any
+    ) -> Any:
+        option = (params or {}).get("option", "")
+        answer = answers[(path, option)] if (path, option) in answers else answers[path]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     with (
         patch("custom_components.gce_ecodevices3.api.EcoDevices3Client._request", request),

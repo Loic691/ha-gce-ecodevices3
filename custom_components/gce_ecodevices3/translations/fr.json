@@ -82,6 +82,60 @@
   },
   "entity": {
     "sensor": {
+      "error_status": {
+        "name": "État d'erreur"
+      },
+      "logger_energy": {
+        "name": "Énergie {name}"
+      },
+      "logger_water": {
+        "name": "Volume {name}"
+      },
+      "tic_apparent_power": {
+        "name": "TIC puissance apparente"
+      },
+      "tic_corrupted_frames": {
+        "name": "TIC trames corrompues"
+      },
+      "tic_current": {
+        "name": "TIC courant"
+      },
+      "tic_distributor_index": {
+        "name": "TIC index distributeur {index}"
+      },
+      "tic_error_status": {
+        "name": "TIC état d'erreur"
+      },
+      "tic_historic_index": {
+        "name": "TIC index {label}"
+      },
+      "tic_injected_apparent_power": {
+        "name": "TIC puissance apparente injectée"
+      },
+      "tic_mode": {
+        "name": "TIC mode"
+      },
+      "tic_subscribed_current": {
+        "name": "TIC intensité souscrite"
+      },
+      "tic_subscribed_power": {
+        "name": "TIC puissance souscrite"
+      },
+      "tic_supplier_index": {
+        "name": "TIC index fournisseur {index}"
+      },
+      "tic_tariff": {
+        "name": "TIC tarif en cours"
+      },
+      "tic_total_consumption": {
+        "name": "TIC consommation totale"
+      },
+      "tic_total_injection": {
+        "name": "TIC injection totale"
+      },
+      "tic_voltage": {
+        "name": "TIC tension"
+      },
       "tore_apparent_power": {
         "name": "Puissance apparente {name}"
       },

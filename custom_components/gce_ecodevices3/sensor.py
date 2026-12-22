@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import override
+from typing import Any, Final, override
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -14,27 +14,34 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    EntityCategory,
     UnitOfApparentPower,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
+    UnitOfEnergy,
     UnitOfPower,
+    UnitOfVolume,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator
+from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator, EcoDevices3Data
 from .entity import EcoDevices3Entity
-from .models import Ed3Data, Tore
+from .models import LoggerConfig, LoggerKind, LoggerUnit, TicConfig, Tore
 
 # The coordinator reads the device once for every entity.
 PARALLEL_UPDATES = 0
+
+_ML_PER_L: Final = 1000
 
 
 @dataclass(frozen=True, kw_only=True)
 class DeviceSensorDescription(SensorEntityDescription):
     """A sensor of the device as a whole."""
 
-    value_fn: Callable[[Ed3Data], float | None]
+    value_fn: Callable[[EcoDevices3Data], float | str | None]
+    needs_tic: bool = False
+    """Only created when the device has a teleinformation input."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +51,11 @@ class ToreSensorDescription(SensorEntityDescription):
     value_fn: Callable[[Tore], float | None]
 
 
+def _tic_config[T](data: EcoDevices3Data, getter: Callable[[TicConfig], T]) -> T | None:
+    """Return one field of the teleinformation status, if the device still reports it."""
+    return None if data.tic_config is None else getter(data.tic_config)
+
+
 DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
     DeviceSensorDescription(
         key="voltage",
@@ -51,7 +63,7 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
-        value_fn=lambda ed3: ed3.voltage,
+        value_fn=lambda data: data.ed3.voltage,
     ),
     DeviceSensorDescription(
         key="power_factor",
@@ -60,7 +72,35 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         entity_registry_enabled_default=False,
-        value_fn=lambda ed3: ed3.power_factor,
+        value_fn=lambda data: data.ed3.power_factor,
+    ),
+    DeviceSensorDescription(
+        key="error_status",
+        translation_key="error_status",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: data.ed3.error_status,
+    ),
+    DeviceSensorDescription(
+        key="tic_mode",
+        translation_key="tic_mode",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        needs_tic=True,
+        value_fn=lambda data: _tic_config(data, lambda config: config.mode),
+    ),
+    DeviceSensorDescription(
+        key="tic_error_status",
+        translation_key="tic_error_status",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        needs_tic=True,
+        value_fn=lambda data: _tic_config(data, lambda config: config.error_status),
+    ),
+    DeviceSensorDescription(
+        key="tic_corrupted_frames",
+        translation_key="tic_corrupted_frames",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        needs_tic=True,
+        value_fn=lambda data: _tic_config(data, lambda config: config.corrupted_frames),
     ),
 )
 
@@ -115,12 +155,26 @@ async def async_setup_entry(
     """Create the sensors of one device."""
     coordinator = entry.runtime_data
     entities: list[SensorEntity] = [
-        DeviceSensor(coordinator, description) for description in DEVICE_SENSORS
+        DeviceSensor(coordinator, description)
+        for description in DEVICE_SENSORS
+        if not description.needs_tic or coordinator.data.tic_config is not None
     ]
     entities.extend(
         ToreSensor(coordinator, tore, description)
         for tore in coordinator.data.ed3.tores
         for description in TORE_SENSORS
+    )
+    if (tic := coordinator.data.tic) is not None:
+        entities.extend(
+            TicSensor(coordinator, description, label)
+            for description in TIC_SENSORS
+            for label in description.labels
+            if label in tic.values
+        )
+    entities.extend(
+        LoggerSensor(coordinator, logger)
+        for logger in coordinator.loggers
+        if logger.unit is not None
     )
     async_add_entities(entities)
 
@@ -139,9 +193,9 @@ class DeviceSensor(EcoDevices3Entity, SensorEntity):
 
     @property
     @override
-    def native_value(self) -> float | None:
-        """Return the measurement, unknown when the device did not send it."""
-        return self.entity_description.value_fn(self.coordinator.data.ed3)
+    def native_value(self) -> float | str | None:
+        """Return the value, unknown when the device did not send it."""
+        return self.entity_description.value_fn(self.coordinator.data)
 
 
 class ToreSensor(EcoDevices3Entity, SensorEntity):
@@ -185,3 +239,192 @@ class ToreSensor(EcoDevices3Entity, SensorEntity):
         """Return the measurement, unknown when the device did not send it."""
         tore = self._tore
         return None if tore is None else self.entity_description.value_fn(tore)
+
+
+@dataclass(frozen=True, kw_only=True)
+class TicSensorDescription(SensorEntityDescription):
+    """A sensor showing one label of the teleinformation frame."""
+
+    labels: tuple[str, ...]
+    """Labels of the frame using this description; one sensor is created per label present."""
+    index_from: int | None = None
+    """Position in the label where a counter number starts, for series like EASF01."""
+    hide_when_zero: bool = False
+    """Disable by default when the first value read is 0 (unused index)."""
+
+
+def _energy(key: str, labels: tuple[str, ...], **kwargs: Any) -> TicSensorDescription:
+    """Describe an ever increasing energy index of the meter, in Wh."""
+    return TicSensorDescription(
+        key=key,
+        translation_key=key,
+        labels=labels,
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=1,
+        **kwargs,
+    )
+
+
+def _measure(
+    key: str,
+    labels: tuple[str, ...],
+    device_class: SensorDeviceClass,
+    unit: str,
+    **kwargs: Any,
+) -> TicSensorDescription:
+    """Describe an instantaneous measurement of the meter."""
+    return TicSensorDescription(
+        key=key,
+        translation_key=key,
+        labels=labels,
+        device_class=device_class,
+        native_unit_of_measurement=unit,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        **kwargs,
+    )
+
+
+_HISTORIC_INDEXES: tuple[str, ...] = (
+    "BASE",
+    "HCHC",
+    "HCHP",
+    "EJPHN",
+    "EJPHPM",
+    "BBRHCJB",
+    "BBRHPJB",
+    "BBRHCJW",
+    "BBRHPJW",
+    "BBRHCJR",
+    "BBRHPJR",
+)
+
+TIC_SENSORS: tuple[TicSensorDescription, ...] = (
+    # Standard mode (Linky)
+    _energy("tic_total_consumption", ("EAST",)),
+    _energy(
+        "tic_supplier_index",
+        tuple(f"EASF{number:02d}" for number in range(1, 11)),
+        index_from=4,
+        hide_when_zero=True,
+    ),
+    _energy(
+        "tic_distributor_index",
+        tuple(f"EASD{number:02d}" for number in range(1, 5)),
+        index_from=4,
+        entity_registry_enabled_default=False,
+    ),
+    _energy("tic_total_injection", ("EAIT",), hide_when_zero=True),
+    _measure(
+        "tic_apparent_power",
+        ("SINSTS", "PAPP"),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.VOLT_AMPERE,
+    ),
+    _measure(
+        "tic_injected_apparent_power",
+        ("SINSTI",),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.VOLT_AMPERE,
+    ),
+    _measure(
+        "tic_current", ("IRMS1", "IINST"), SensorDeviceClass.CURRENT, UnitOfElectricCurrent.AMPERE
+    ),
+    _measure("tic_voltage", ("URMS1",), SensorDeviceClass.VOLTAGE, UnitOfElectricPotential.VOLT),
+    _measure(
+        "tic_subscribed_power",
+        ("PREF",),
+        SensorDeviceClass.APPARENT_POWER,
+        UnitOfApparentPower.KILO_VOLT_AMPERE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    _measure(
+        "tic_subscribed_current",
+        ("ISOUSC",),
+        SensorDeviceClass.CURRENT,
+        UnitOfElectricCurrent.AMPERE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    TicSensorDescription(key="tic_tariff", translation_key="tic_tariff", labels=("LTARF", "PTEC")),
+    # Historic mode
+    _energy("tic_historic_index", _HISTORIC_INDEXES, hide_when_zero=True),
+)
+
+
+class TicSensor(EcoDevices3Entity, SensorEntity):
+    """One label of the teleinformation frame of the electricity meter."""
+
+    entity_description: TicSensorDescription
+
+    def __init__(
+        self,
+        coordinator: EcoDevices3Coordinator,
+        description: TicSensorDescription,
+        label: str,
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, f"tic_{label.lower()}")
+        self.entity_description = description
+        self._label = label
+        number = label[description.index_from :].lstrip("0") if description.index_from else label
+        self._attr_translation_placeholders = {"label": label, "index": number}
+        if description.hide_when_zero and not self.native_value:
+            self._attr_entity_registry_enabled_default = False
+
+    @property
+    @override
+    def native_value(self) -> float | str | None:
+        """Return the value of the label; an energy index is never reported as 0."""
+        tic = self.coordinator.data.tic
+        value = None if tic is None else tic.values.get(self._label)
+        if self.entity_description.device_class is None:
+            return None if value is None else str(value)
+        if isinstance(value, str):
+            return None
+        if self.entity_description.state_class is SensorStateClass.TOTAL_INCREASING and not value:
+            return None
+        return value
+
+
+class LoggerSensor(EcoDevices3Entity, SensorEntity):
+    """The ever increasing index of one counter of the device."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+
+    def __init__(self, coordinator: EcoDevices3Coordinator, logger: LoggerConfig) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, f"logger_{logger.position}_index")
+        self._logger_id = logger.logger_id
+        self._is_water = logger.unit is LoggerUnit.LITER
+        self._attr_translation_placeholders = {
+            "name": logger.name or f"{logger.position + 1}",
+        }
+        if self._is_water:
+            self._attr_translation_key = "logger_water"
+            self._attr_device_class = SensorDeviceClass.WATER
+            self._attr_native_unit_of_measurement = UnitOfVolume.LITERS
+            self._attr_suggested_display_precision = 0
+        else:
+            self._attr_translation_key = "logger_energy"
+            self._attr_device_class = SensorDeviceClass.ENERGY
+            self._attr_native_unit_of_measurement = UnitOfEnergy.WATT_HOUR
+            self._attr_suggested_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+            self._attr_suggested_display_precision = 1
+        # Counters fed by the meter repeat its own indexes; unused ones stay at 0.
+        if logger.kind is LoggerKind.TIC or self.native_value is None:
+            self._attr_entity_registry_enabled_default = False
+
+    @property
+    @override
+    def native_value(self) -> float | None:
+        """Return the index in Wh or L; an index is never reported as 0."""
+        state = self.coordinator.data.logger_states.get(self._logger_id)
+        if state is None or not state.index or state.index < 0:
+            return None
+        # The device counts volumes in mL.
+        return state.index / _ML_PER_L if self._is_water else state.index

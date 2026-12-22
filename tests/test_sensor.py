@@ -7,7 +7,7 @@ from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_REAUTH
-from homeassistant.const import CONF_HOST, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import CONF_HOST, STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -21,10 +21,21 @@ from custom_components.gce_ecodevices3.api import (
     EcoDevices3ResponseError,
 )
 from custom_components.gce_ecodevices3.const import DOMAIN
-from custom_components.gce_ecodevices3.coordinator import UPDATE_INTERVAL
+from custom_components.gce_ecodevices3.coordinator import LOGGERS_INTERVAL, UPDATE_INTERVAL
 from custom_components.gce_ecodevices3.discovery import DiscoveredDevice
 
-from .ha_common import MAC, ed3_payload, found, mock_entry, patch_system_info
+from .ha_common import (
+    LOGGER_STATES,
+    LOGGERS_PATH,
+    MAC,
+    TIC_CONFIG_PATH,
+    TIC_PATH,
+    ed3_payload,
+    found,
+    mock_entry,
+    patch_system_info,
+    payload_of,
+)
 
 TORE_ARRAYS = (
     "ToreName",
@@ -39,11 +50,15 @@ TORE_ARRAYS = (
 )
 
 
-async def setup(hass: HomeAssistant, payload: dict[str, Any] | None = None) -> MockConfigEntry:
+async def setup(
+    hass: HomeAssistant,
+    payload: dict[str, Any] | None = None,
+    routes: dict[str | tuple[str, str], Any] | None = None,
+) -> MockConfigEntry:
     """Load the integration against the fake device."""
     entry = mock_entry()
     entry.add_to_hass(hass)
-    with patch_system_info(ed3=payload):
+    with patch_system_info(ed3=payload, routes=routes):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     return entry
@@ -60,10 +75,12 @@ async def refresh(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
     payload: dict[str, Any] | Exception | None = None,
+    routes: dict[str | tuple[str, str], Any] | None = None,
+    delay: timedelta = UPDATE_INTERVAL + timedelta(seconds=1),
 ) -> None:
     """Let one polling interval pass against the fake device."""
-    with patch_system_info(ed3=payload):
-        freezer.tick(UPDATE_INTERVAL + timedelta(seconds=1))
+    with patch_system_info(ed3=payload, routes=routes):
+        freezer.tick(delay)
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
 
@@ -83,7 +100,8 @@ async def test_single_device(hass: HomeAssistant) -> None:
     assert device.configuration_url == "http://192.0.2.10"
 
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    assert len(entities) == 2 + 8 * 4
+    # 6 for the device, 4 per clamp input, 22 teleinformation labels, 21 counters
+    assert len(entities) == 6 + 8 * 4 + 22 + 21
     assert {entity.device_id for entity in entities} == {device.id}
 
 
@@ -241,3 +259,192 @@ async def test_running_device_that_moves_is_followed(
     state = hass.states.get(power)
     assert state is not None
     assert float(state.state) == 564
+
+
+def disabled(hass: HomeAssistant, key: str) -> bool:
+    """Tell whether the entity of a key is disabled."""
+    entity = er.async_get(hass).async_get(entity_id(hass, key))
+    assert entity is not None
+    return entity.disabled_by is not None
+
+
+async def test_tic_sensors(hass: HomeAssistant) -> None:
+    """The labels of the meter become sensors with their unit."""
+    await setup(hass)
+
+    total = hass.states.get(entity_id(hass, "tic_east"))
+    assert total is not None
+    assert float(total.state) == pytest.approx(76218.208)
+    assert total.attributes["unit_of_measurement"] == "kWh"
+    assert total.attributes["state_class"] == "total_increasing"
+    assert total.attributes["friendly_name"] == "ECODEVICES3 TIC total consumption"
+
+    index = hass.states.get(entity_id(hass, "tic_easf01"))
+    assert index is not None
+    assert float(index.state) == pytest.approx(29082.018)
+    assert index.attributes["friendly_name"] == "ECODEVICES3 TIC supplier index 1"
+
+    power = hass.states.get(entity_id(hass, "tic_sinsts"))
+    assert power is not None
+    assert (power.state, power.attributes["unit_of_measurement"]) == ("869", "VA")
+
+    tariff = hass.states.get(entity_id(hass, "tic_ltarf"))
+    assert tariff is not None
+    assert tariff.state == "HEURE  CREUSE"
+    assert "unit_of_measurement" not in tariff.attributes
+
+    # Unused indexes, distributor indexes and contract data exist but are disabled.
+    assert not disabled(hass, "tic_easf06")
+    assert disabled(hass, "tic_easf07")
+    assert disabled(hass, "tic_easd01")
+    assert disabled(hass, "tic_pref")
+    assert not disabled(hass, "tic_eait")
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_energy_index_is_never_zero(hass: HomeAssistant) -> None:
+    """An index at 0 or sent as text is unknown, so statistics are never reset."""
+    tic = payload_of(TIC_PATH)
+    tic["EAST"] = 0
+    tic["EASF01"] = "n/a"
+    await setup(hass, routes={TIC_PATH: tic})
+    for key in ("tic_east", "tic_easf01", "tic_easf07", "logger_14_index"):
+        state = hass.states.get(entity_id(hass, key))
+        assert state is not None, key
+        assert state.state == STATE_UNKNOWN, key
+    injected = hass.states.get(entity_id(hass, "tic_sinsti"))
+    assert injected is not None
+    assert injected.state == "0"
+
+
+async def test_device_without_tic(hass: HomeAssistant) -> None:
+    """Without teleinformation input there is no meter sensor and no request for it."""
+    entry = await setup(hass, routes={TIC_CONFIG_PATH: [], TIC_PATH: AssertionError("not asked")})
+    registry = er.async_get(hass)
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_tic_east") is None
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 3 + 8 * 4 + 21
+
+
+async def test_historic_mode_tic(hass: HomeAssistant) -> None:
+    """A meter in historic mode gives its own labels."""
+    tic = {"_id": 1048576, "BASE": 1234567, "HCHC": 0, "PAPP": 450, "IINST": 2, "PTEC": "TH.."}
+    await setup(hass, routes={TIC_PATH: tic})
+    base = hass.states.get(entity_id(hass, "tic_base"))
+    assert base is not None
+    assert float(base.state) == pytest.approx(1234.567)
+    assert base.attributes["friendly_name"] == "ECODEVICES3 TIC index BASE"
+    assert disabled(hass, "tic_hchc")
+    power = hass.states.get(entity_id(hass, "tic_papp"))
+    assert power is not None
+    assert power.state == "450"
+    tariff = hass.states.get(entity_id(hass, "tic_ptec"))
+    assert tariff is not None
+    assert tariff.state == "TH.."
+
+
+async def test_logger_sensors(hass: HomeAssistant) -> None:
+    """Counters become energy or water indexes named after the device."""
+    await setup(hass)
+
+    energy = hass.states.get(entity_id(hass, "logger_11_index"))
+    assert energy is not None
+    assert float(energy.state) == pytest.approx(3745.569)
+    assert energy.attributes["unit_of_measurement"] == "kWh"
+    assert energy.attributes["device_class"] == "energy"
+    assert energy.attributes["state_class"] == "total_increasing"
+    assert energy.attributes["friendly_name"] == "ECODEVICES3 Tore 1 energy"
+
+    water = hass.states.get(entity_id(hass, "logger_25_index"))
+    assert water is not None
+    assert float(water.state) == pytest.approx(64422)
+    assert water.attributes["unit_of_measurement"] == "L"
+    assert water.attributes["device_class"] == "water"
+    assert water.attributes["friendly_name"] == "ECODEVICES3 Eau volume"
+
+    # Counters repeating the meter and counters still at 0 are disabled.
+    assert disabled(hass, "logger_0_index")
+    assert disabled(hass, "logger_14_index")
+    assert not disabled(hass, "logger_19_index")
+
+
+async def test_loggers_without_unit_or_name(hass: HomeAssistant) -> None:
+    """A counter of unknown unit is skipped, a nameless one gets its number."""
+    loggers = payload_of(LOGGERS_PATH)
+    loggers[11]["unit"] = 7
+    loggers[12]["name"] = ""
+    await setup(hass, routes={LOGGERS_PATH: loggers})
+    registry = er.async_get(hass)
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{MAC}_logger_11_index") is None
+    nameless = hass.states.get(entity_id(hass, "logger_12_index"))
+    assert nameless is not None
+    assert nameless.attributes["friendly_name"] == "ECODEVICES3 13 energy"
+
+
+async def test_loggers_are_read_less_often(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Counters are only read again after their own interval."""
+    await setup(hass)
+    key = entity_id(hass, "logger_11_index")
+    states = payload_of(LOGGER_STATES)
+    states[11]["index"] = 4000000
+
+    await refresh(hass, freezer, routes={LOGGER_STATES: states})
+    state = hass.states.get(key)
+    assert state is not None
+    assert float(state.state) == pytest.approx(3745.569)
+
+    await refresh(hass, freezer, routes={LOGGER_STATES: states}, delay=LOGGERS_INTERVAL)
+    state = hass.states.get(key)
+    assert state is not None
+    assert float(state.state) == pytest.approx(4000)
+
+    del states[11]
+    await refresh(hass, freezer, routes={LOGGER_STATES: states}, delay=LOGGERS_INTERVAL)
+    state = hass.states.get(key)
+    assert state is not None
+    assert state.state == STATE_UNKNOWN
+
+
+async def test_device_without_counters(hass: HomeAssistant) -> None:
+    """A device reporting no counter is never asked for their state."""
+    entry = await setup(hass, routes={LOGGERS_PATH: [], LOGGER_STATES: AssertionError("not asked")})
+    registry = er.async_get(hass)
+    assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 6 + 8 * 4 + 22
+
+
+async def test_diagnostic_sensors(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """The status of the device and of its meter input are diagnostic sensors."""
+    await setup(hass)
+    expected = {
+        "error_status": "0x0000",
+        "tic_mode": "STANDARD OK",
+        "tic_error_status": "0x0000",
+        "tic_corrupted_frames": "919727",
+    }
+    registry = er.async_get(hass)
+    for key, value in expected.items():
+        state = hass.states.get(entity_id(hass, key))
+        assert state is not None, key
+        assert state.state == value, key
+        entity = registry.async_get(entity_id(hass, key))
+        assert entity is not None
+        assert entity.entity_category is EntityCategory.DIAGNOSTIC
+
+    config = payload_of(TIC_CONFIG_PATH)
+    config[0]["nbFrameCorrupted"] = 919730
+    await refresh(hass, freezer, routes={TIC_CONFIG_PATH: config}, delay=LOGGERS_INTERVAL)
+    state = hass.states.get(entity_id(hass, "tic_corrupted_frames"))
+    assert state is not None
+    assert state.state == "919730"
+
+    # The meter input disappears: its sensors are unknown and it is no longer read.
+    gone: dict[str | tuple[str, str], Any] = {
+        TIC_CONFIG_PATH: [],
+        TIC_PATH: AssertionError("not asked"),
+    }
+    await refresh(hass, freezer, routes=gone, delay=LOGGERS_INTERVAL)
+    for key in ("tic_mode", "tic_east"):
+        state = hass.states.get(entity_id(hass, key))
+        assert state is not None
+        assert state.state == STATE_UNKNOWN
