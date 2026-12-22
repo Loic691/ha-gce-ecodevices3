@@ -31,13 +31,28 @@ async def async_setup_entry(
 ) -> None:
     """Create one switch per relay of the device and of its extensions."""
     coordinator = entry.runtime_data
-    entities = [RelaySwitch(coordinator, relay, None) for relay in coordinator.data.ed3.relays]
-    entities.extend(
-        RelaySwitch(coordinator, relay, extension)
-        for extension in coordinator.data.x8r
-        for relay in extension.relays
+    async_add_entities(
+        RelaySwitch(coordinator, relay, None) for relay in coordinator.data.ed3.relays
     )
-    async_add_entities(entities)
+    # Kept by the coordinator: it forgets an extension removed from the device,
+    # which may come back later.
+    added = coordinator.x8r_with_switches
+
+    @callback
+    def add_new_extensions() -> None:
+        """Create the switches of the extensions seen for the first time."""
+        new = [ext for ext in coordinator.data.x8r if ext.index not in added]
+        if not new:
+            return
+        added.update(extension.index for extension in new)
+        async_add_entities(
+            RelaySwitch(coordinator, relay, extension)
+            for extension in new
+            for relay in extension.relays
+        )
+
+    add_new_extensions()
+    entry.async_on_unload(coordinator.async_add_listener(add_new_extensions))
 
 
 class RelaySwitch(EcoDevices3Entity, SwitchEntity):

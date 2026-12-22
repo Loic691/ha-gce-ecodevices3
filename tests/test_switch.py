@@ -16,6 +16,11 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.gce_ecodevices3.api import EcoDevices3ConnectionError
 from custom_components.gce_ecodevices3.const import DOMAIN
+from custom_components.gce_ecodevices3.coordinator import (
+    LOGGERS_INTERVAL,
+    UPDATE_INTERVAL,
+    X8R_GONE_AFTER,
+)
 from custom_components.gce_ecodevices3.switch import COMMAND_HOLD
 
 from .ha_common import MAC, X8R_PATH, ed3_payload, mock_entry, patch_system_info, payload_of
@@ -203,3 +208,117 @@ async def test_entry_unloaded_while_waiting(hass: HomeAssistant) -> None:
     state = hass.states.get(entity_id(hass, "relay_1"))
     assert state is not None
     assert state.state == STATE_UNAVAILABLE
+
+
+async def poll(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    routes: Routes | None = None,
+    times: int = 1,
+    delay: timedelta = UPDATE_INTERVAL + timedelta(seconds=1),
+) -> None:
+    """Let polling intervals pass against the fake device."""
+    with patch_system_info(routes=routes):
+        for _ in range(times):
+            freezer.tick(delay)
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+
+
+def x8r_device(
+    hass: HomeAssistant, entry: MockConfigEntry, index: int = 0
+) -> dr.DeviceEntry | None:
+    """Return the device of an extension."""
+    return dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, f"{MAC}_x8r_{index}"), entry.entry_id
+    )
+
+
+async def test_extension_added_while_running(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An X-8R added to the device appears without reloading."""
+    entry = await setup(hass, routes={X8R_PATH: []})
+    assert x8r_device(hass, entry) is None
+
+    # Without extension the device is only asked now and then.
+    await poll(hass, freezer, routes={X8R_PATH: AssertionError("not asked")})
+    await poll(hass, freezer, delay=LOGGERS_INTERVAL + timedelta(seconds=1))
+
+    assert x8r_device(hass, entry) is not None
+    state = hass.states.get(entity_id(hass, "x8r_0_relay_8"))
+    assert state is not None
+    assert state.state == STATE_OFF
+    # It is then followed like one known from the start, and created only once.
+    await poll(hass, freezer, times=2)
+    registry = er.async_get(hass)
+    switches = [entity for entity in registry.entities.values() if entity.domain == "switch"]
+    assert len(switches) == 2 + 8
+
+
+async def test_extension_removed_while_running(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An X-8R the device no longer lists is removed, but not on the first odd answer."""
+    entry = await setup(hass)
+    registry = er.async_get(hass)
+
+    await poll(hass, freezer, routes={X8R_PATH: []}, times=X8R_GONE_AFTER - 1)
+    assert x8r_device(hass, entry) is not None
+    state = hass.states.get(entity_id(hass, "x8r_0_relay_1"))
+    assert state is not None
+    assert state.state == STATE_UNAVAILABLE
+
+    # Listed again: the count starts over.
+    await poll(hass, freezer)
+    await poll(hass, freezer, routes={X8R_PATH: []}, times=X8R_GONE_AFTER - 1)
+    assert x8r_device(hass, entry) is not None
+
+    await poll(hass, freezer, routes={X8R_PATH: []})
+    assert x8r_device(hass, entry) is None
+    assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_x8r_0_relay_1") is None
+    assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_relay_1") is not None
+
+    # Put back on the device later, it is created again.
+    await poll(hass, freezer, delay=LOGGERS_INTERVAL + timedelta(seconds=1))
+    assert x8r_device(hass, entry) is not None
+    state = hass.states.get(entity_id(hass, "x8r_0_relay_1"))
+    assert state is not None
+    assert state.state == STATE_OFF
+
+
+async def test_extension_removed_while_stopped(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An X-8R registered earlier and gone at startup is removed as well."""
+    entry = mock_entry()
+    entry.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"{MAC}_x8r_1")}, name="Old X-8R"
+    )
+    with patch_system_info():
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert x8r_device(hass, entry, 1) is not None
+
+    await poll(hass, freezer, times=X8R_GONE_AFTER)
+
+    assert x8r_device(hass, entry, 1) is None
+    assert x8r_device(hass, entry, 0) is not None
+
+
+async def test_extension_already_deleted_by_hand(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An X-8R whose device was deleted in Home Assistant is simply forgotten."""
+    entry = await setup(hass)
+    device = x8r_device(hass, entry)
+    assert device is not None
+    dr.async_get(hass).async_remove_device(device.id)
+
+    await poll(hass, freezer, routes={X8R_PATH: []}, times=X8R_GONE_AFTER)
+
+    assert x8r_device(hass, entry) is None
+    relay = hass.states.get(entity_id(hass, "relay_1"))
+    assert relay is not None
+    assert relay.state != STATE_UNAVAILABLE

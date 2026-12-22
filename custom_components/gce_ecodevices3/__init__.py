@@ -79,6 +79,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EcoDevices3ConfigEntry) 
         )
         .id
     )
+    coordinator.async_remember_x8r()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
 

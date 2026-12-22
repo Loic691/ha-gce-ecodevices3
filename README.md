@@ -35,6 +35,9 @@ Product information and pictures: [GCE Electronics](https://www.gce-electronics.
   | X-8R relay extension | Tested (detection, relay states and commands) |
   | Other extensions (X-4FP, X-Display…) | Not supported yet |
 
+- The firmware of the EcoDevices 3 has several known bugs, and fixes are slow to come: the counter history bug described under [Troubleshooting](#-troubleshooting) was reported to GCE in July 2026 and is still present in firmware 1.4.0. The integration works around the ones it knows about; they are listed under [Known Limitations](#-known-limitations) and Troubleshooting.
+- This work depends entirely on the HTTP API of the device, which is not a modern one and does not follow the usual REST and JSON conventions: no HTTPS, the key passed in the URL, a `202` status on plain reads, values sent as text, padded with spaces or mixed with their unit, and a documentation that does not always match what the device answers. What the integration reports can only be as reliable as that API.
+- The API has inconsistencies of its own (for example, the unit codes it returns for the tariffs are not the ones of its documentation), and the MQTT client of the device cannot be relied on today as an alternative: it publishes on a fixed cycle, about every 27 seconds on the test device, and not when a value changes, which is too slow for power readings and relay states. This is why the integration polls the HTTP API.
 - Historic teleinformation mode is implemented from the documentation only; it has not been tested on a real meter.
 - Written against the Home Assistant integration quality scale, up to Platinum, as a specification. A custom integration cannot receive an official badge.
 - Bug reports and pull requests are welcome in the [issue tracker](https://github.com/Loic691/ha-gce-ecodevices3/issues).
@@ -78,7 +81,7 @@ A pulse input linked to a counter in litres also gets an instantaneous **flow** 
 
 One switch per relay. Each X-8R extension is a separate device, shown as connected through the EcoDevices 3. After a command the device is read again, so the switch shows the real state.
 
-Extensions are detected automatically when the integration is loaded: nothing has to be entered. An X-8R plugged in **afterwards** is not picked up while running. To make it appear, reload the integration (**Settings → Devices & services → GCE EcoDevices 3 → Reload**) or restart Home Assistant.
+Extensions are detected automatically: nothing has to be entered. An X-8R added to the EcoDevices 3 **afterwards** appears by itself within about 30 seconds, as a new device with its eight relays. An X-8R deleted from the EcoDevices 3 configuration is removed from Home Assistant once the device has left it out for about a minute; an X-8R that is only unplugged stays, with its relays unavailable.
 
 **Names.** Relays, clamp inputs, pulse inputs and counters take the name given to them on the EcoDevices 3 or on the X-8R. A name is read when the integration is loaded: after renaming something on the device, reload the integration (**Settings → Devices & services → GCE EcoDevices 3 → Reload**) or restart Home Assistant to see the new name. Only the displayed name changes; the entity ID stays the same, so automations and dashboards keep working. A name you changed yourself in Home Assistant is kept as it is.
 
@@ -159,7 +162,8 @@ Automatic discovery works, but it is **not guaranteed**.
 | Clamp inputs, voltage, relays, teleinformation frame | 5 seconds | One request per object |
 | Counters, tariffs, teleinformation status | 30 seconds | They change slowly |
 | Totals of the day (consumption and cost) | 5 minutes | Two requests per counter in use |
-| List of counters and extensions | When the entry is loaded | Reload the entry after adding an extension |
+| List of extensions | 30 seconds while there is none, 5 seconds otherwise | An added or deleted X-8R is followed without reloading |
+| List of counters | When the entry is loaded | Reload the entry after adding a counter on the device |
 
 The interval is fixed. To choose your own, use the standard Home Assistant method: turn off polling in the system options of the integration entry, then call the `homeassistant.update_entity` action from an automation:
 
@@ -219,7 +223,7 @@ Entity names depend on the names set on your device.
 | No push from the device | Values are at most 5 seconds old | None needed for energy monitoring |
 | No mDNS or SSDP | Automatic discovery is not guaranteed | Use **Add integration**, which searches the network |
 | Discovery uses UDP port 30303 on Home Assistant | The search fails while another program uses that port | Close the GCE scan tool if it runs on the same machine |
-| Extensions are read when the entry is loaded | A new X-8R does not appear by itself | Reload the entry |
+| Counters are read when the entry is loaded | A counter created on the device does not appear by itself | Reload the entry |
 | The history route of firmware 1.4.0 sometimes sends a second, unsolicited answer | A total of the day may miss one reading: the last value is kept and the failure is counted | Nothing to do: the request is retried, then read again five minutes later. The diagnostic sensor **Daily totals read failures** (disabled by default) shows how often it happens |
 | Names are read when the entry is loaded | A relay, input or counter renamed on the device keeps its old name | Reload the entry |
 | No firmware update entity | GCE publishes no machine-readable list of versions | Check the GCE forum |
@@ -252,7 +256,7 @@ This is user experience with firmware 1.4.0, not an official GCE procedure.
 
 ### Totals of the day are late or unknown
 
-Firmware 1.4.0 has a bug in the route that gives the history of a counter: it sometimes answers twice to one request, and the reading fails. The integration retries, keeps the last total when the reading still fails, and counts the failure in the diagnostic sensor **Daily totals read failures**. A total that stays unknown after midnight means the first reading of the new day failed: it comes back by itself within five minutes. The indexes, powers and relays do not use that route and are not affected.
+Firmware 1.4.0 has a bug in the route that gives the history of a counter: it sometimes answers twice to one request, and the reading fails. The bug was reported to GCE in July 2026 and is still not fixed in firmware 1.4.0. The integration retries, keeps the last total when the reading still fails, and counts the failure in the diagnostic sensor **Daily totals read failures**. A total that stays unknown after midnight means the first reading of the new day failed: it comes back by itself within five minutes. The indexes, powers and relays do not use that route and are not affected.
 
 ### Debug logging
 

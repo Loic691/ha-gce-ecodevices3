@@ -8,8 +8,9 @@ import logging
 from typing import override
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -45,6 +46,9 @@ UPDATE_INTERVAL = timedelta(seconds=5)
 LOGGERS_INTERVAL = timedelta(seconds=30)
 # Totals of the day cost two requests per counter: they are read every few minutes.
 DAILY_INTERVAL = timedelta(minutes=5)
+# An extension is only forgotten once the device has left it out this many times
+# in a row: one odd answer must not delete a device and its entities.
+X8R_GONE_AFTER = 12
 # How often an unreachable device is searched for on the network.
 SEARCH_INTERVAL = timedelta(minutes=5)
 
@@ -96,6 +100,7 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self.client = client
         self.system_info = system_info
         mac = format_mac(system_info.mac)
+        self._mac = mac
         self.device_info = DeviceInfo(
             identifiers={(DOMAIN, mac)},
             connections={(CONNECTION_NETWORK_MAC, mac)},
@@ -119,14 +124,20 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
         self._daily_failures = 0
         self._next_daily = 0.0
         self._next_slow = 0.0
-        self._has_x8r: bool | None = None
+        self._has_x8r = True
+        self.x8r_known: set[int] = set()
+        """Positions of the extensions that have a device in Home Assistant."""
+        self._x8r_missing: dict[int, int] = {}
+        self.x8r_with_switches: set[int] = set()
+        """Positions of the extensions whose switches exist; emptied of a removed one."""
 
     @override
     async def _async_update_data(self) -> EcoDevices3Data:
         """Read the device."""
         try:
             now = self.hass.loop.time()
-            if now >= self._next_slow:
+            slow = now >= self._next_slow
+            if slow:
                 if not self._loggers_known:
                     # The list of counters does not change while running: read once.
                     self.loggers = await self.client.async_get_loggers()
@@ -139,10 +150,11 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
                 self._next_slow = now + LOGGERS_INTERVAL.total_seconds()
             ed3 = await self.client.async_get_ed3()
             tic = await self.client.async_get_tic() if self._tic_config else None
-            x8r = await self.client.async_get_x8r() if self._has_x8r is not False else ()
-            if self._has_x8r is None:
-                # Extensions are not added while running: a device without one is not asked again.
-                self._has_x8r = bool(x8r)
+            x8r: tuple[X8RExtension, ...] = ()
+            if self._has_x8r or slow:
+                # A device without extension is only asked now and then whether it got one.
+                x8r = await self.client.async_get_x8r()
+                self._async_track_x8r(x8r)
             if now >= self._next_daily:
                 # Last, once the device has answered: it is known to be reachable.
                 await self._async_read_daily()
@@ -168,6 +180,40 @@ class EcoDevices3Coordinator(DataUpdateCoordinator[EcoDevices3Data]):
             daily=self._daily,
             daily_failures=self._daily_failures,
         )
+
+    @callback
+    def _async_track_x8r(self, x8r: tuple[X8RExtension, ...]) -> None:
+        """Note the extensions the device lists, and forget those it left out for long."""
+        present = {extension.index for extension in x8r}
+        for index in present:
+            self._x8r_missing.pop(index, None)
+        for index in self.x8r_known - present:
+            self._x8r_missing[index] = self._x8r_missing.get(index, 0) + 1
+            if self._x8r_missing[index] < X8R_GONE_AFTER:
+                continue
+            del self._x8r_missing[index]
+            self.x8r_known.discard(index)
+            self.x8r_with_switches.discard(index)
+            registry = dr.async_get(self.hass)
+            device = registry.async_get_device_by_identifier(
+                (DOMAIN, f"{self._mac}_x8r_{index}"), self.config_entry.entry_id
+            )
+            if device is not None:
+                _LOGGER.info("The X-8R %s is no longer on the device: removed", device.name)
+                registry.async_remove_device(device.id)
+        self.x8r_known |= present
+        self._has_x8r = bool(self.x8r_known)
+
+    @callback
+    def async_remember_x8r(self) -> None:
+        """Take over the extensions registered earlier, so that a removed one is noticed."""
+        prefix = f"{self._mac}_x8r_"
+        registry = dr.async_get(self.hass)
+        for device in dr.async_entries_for_config_entry(registry, self.config_entry.entry_id):
+            for domain, identifier in device.identifiers:
+                if domain == DOMAIN and identifier.startswith(prefix):
+                    self.x8r_known.add(int(identifier.removeprefix(prefix)))
+        self._has_x8r = bool(self.x8r_known)
 
     def daily_loggers(self) -> tuple[LoggerConfig, ...]:
         """Return the counters whose totals of the day are read.
