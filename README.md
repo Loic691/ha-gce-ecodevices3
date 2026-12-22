@@ -202,7 +202,7 @@ automation:
   - alias: "Water heater on off-peak hours"
     triggers:
       - trigger: state
-        entity_id: sensor.ecodevices3_tic_current_tariff
+        entity_id: sensor.ecodevices3_tic_ltarf
     actions:
       - action: >-
           {{ 'switch.turn_on' if 'CREUSE' in trigger.to_state.state else 'switch.turn_off' }}
@@ -244,7 +244,7 @@ Nothing to do in most cases: the integration finds it again. Otherwise open the 
 
 This is user experience with firmware 1.4.0, not an official GCE procedure.
 
-- A firmware update is not trivial: two files must be downloaded and uploaded, the firmware (`.bin`) and the web interface package.
+- A firmware update is not trivial: several files must be downloaded and uploaded: the firmware (a `.bin` file and an `.edrt` file) and the web interface package (another `.bin` file).
 - After an update the web interface often shows blank pages.
 - To recover, hold the **recovery** button on the front panel while powering the device on.
 - In recovery mode the device takes an address **from DHCP**, even when a fixed address is set in its configuration, and serves a recovery page from which the firmware files can be uploaded.

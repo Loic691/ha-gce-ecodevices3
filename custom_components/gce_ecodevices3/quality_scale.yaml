@@ -22,9 +22,9 @@ rules:
   docs-conditions:
     status: exempt
     comment: The integration provides no condition.
-  docs-high-level-description: todo
-  docs-installation-instructions: todo
-  docs-removal-instructions: todo
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
   docs-triggers:
     status: exempt
     comment: The integration provides no trigger.
@@ -44,16 +44,18 @@ rules:
   docs-configuration-parameters:
     status: exempt
     comment: The integration has no options flow.
-  docs-installation-parameters: todo
+  docs-installation-parameters: done
   entity-unavailable: done
   integration-owner: done
   log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow: done
-  test-coverage: todo
+  test-coverage:
+    status: done
+    comment: The test suite covers 100 % of the integration; CI fails under 95 %.
 
   # Gold
-  devices: todo
+  devices: done
   diagnostics: done
   discovery-update-info: done
   discovery:
@@ -63,14 +65,16 @@ rules:
       announce protocol of its network stack (UDP 30303) when the integration
       is added, and through the DHCP watcher of Home Assistant (MAC prefix,
       then confirmed by asking the device what it is).
-  docs-data-update: todo
-  docs-examples: todo
-  docs-known-limitations: todo
-  docs-supported-devices: todo
-  docs-supported-functions: todo
-  docs-troubleshooting: todo
-  docs-use-cases: todo
-  dynamic-devices: todo
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: todo
+    comment: An X-8R plugged in while running only appears after a reload.
   entity-category: done
   entity-device-class: done
   entity-disabled-by-default: done
