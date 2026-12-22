@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import hdrs
 from aiohttp.web import Request
 from homeassistant.components import webhook
@@ -22,6 +24,8 @@ from .const import DOMAIN
 from .coordinator import EcoDevices3ConfigEntry, EcoDevices3Coordinator
 from .models import SystemInfo
 from .scan import async_update_address
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
@@ -114,6 +118,12 @@ def _async_register_webhook(
 
     async def handle(hass: HomeAssistant, webhook_id: str, request: Request) -> None:  # noqa: ARG001
         """Read the device now; calls coming too close together are grouped."""
+        _LOGGER.debug(
+            "Webhook called by %s: %s with %s",
+            request.remote,
+            request.method,
+            dict(request.query) or "no parameter",
+        )
         await coordinator.async_request_refresh()
 
     webhook.async_register(

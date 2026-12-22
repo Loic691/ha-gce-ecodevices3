@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import CONF_WEBHOOK_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
@@ -30,9 +32,11 @@ async def test_push_reads_the_device_at_once(
     hass: HomeAssistant,
     hass_client_no_auth: ClientSessionGenerator,
     freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
     method: str,
 ) -> None:
     """A call of the webhook shows a change without waiting for the next reading."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.gce_ecodevices3")
     entry = mock_entry()
     entry.add_to_hass(hass)
     with patch_system_info():
@@ -47,10 +51,18 @@ async def test_push_reads_the_device_at_once(
     payload = payload_of(ED3_PATH)
     payload["Pulse_state"] = [False, True, False, False]
     with patch_system_info(ed3=payload):
-        response = await client.request(method, f"/api/webhook/{webhook_id}")
+        response = await client.request(method, f"/api/webhook/{webhook_id}?relay=on")
         await hass.async_block_till_done()
     assert response.status == 200
     assert state_of(hass) == STATE_ON
+    # The call is written to the debug log with its parameters, never with the identifier.
+    written = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "custom_components.gce_ecodevices3"
+    ]
+    assert any(f"{method} with {{'relay': 'on'}}" in line for line in written)
+    assert not any(webhook_id in line for line in written)
 
     # A second change shortly after is seen at once too.
     freezer.tick(PUSH_COOLDOWN + 0.5)
