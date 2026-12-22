@@ -2,6 +2,10 @@
 
 All notable changes to this integration are listed here.
 
+## 0.1.1 - 2026-12-22
+
+No change to the integration. The repository is now also validated for the Marketplace (HACS) on every commit.
+
 ## 0.1.0 - 2026-12-22
 
 Initial release. Tested on an EcoDevices 3 with firmware 1.4.0 and one X-8R extension.
