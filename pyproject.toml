@@ -48,7 +48,7 @@ select = ["ALL"]
 ignore = [
     "ANN401", # decoded JSON is dynamically typed until it is validated
     "COM812", # conflicts with the formatter
-    "CPY001", # the license is stated once, in LICENSE and NOTICE
+    "CPY001", # the license is stated once, in LICENSE
     "D203",   # incompatible with D211
     "D213",   # incompatible with D212
     "EM",     # short, fixed error messages are clearer inline
