@@ -1,0 +1,50 @@
+[
+  {
+    "_id": 10551296,
+    "name": "Watering",
+    "icon": 0,
+    "errorStatus": "0x0000",
+    "usage": 8,
+    "ioEnable": true,
+    "ioSequential": false,
+    "ruleList": [
+      10616832,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "current_rule": 0
+  },
+  {
+    "_id": 10551297,
+    "name": "Webhook",
+    "icon": 0,
+    "errorStatus": "0x0000",
+    "usage": 16,
+    "ioEnable": true,
+    "ioSequential": false,
+    "ruleList": [
+      10616833,
+      10616834,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "current_rule": 0
+  }
+]

@@ -267,3 +267,40 @@ class X8RExtension:
     """Unique code of the extension."""
     error_status: str | None
     relays: tuple[Relay, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Push:
+    """One push object: an HTTP call the device can send.
+
+    The path it calls and its credentials are not read.
+    """
+
+    object_id: int
+    name: str | None
+    address: str | None
+    port: int | None
+    method: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    """One rule of the scenario engine."""
+
+    object_id: int
+    name: str | None
+    inputs: tuple[int, ...]
+    """Operators and sources of the event, in the order of the editor."""
+    outputs: tuple[int, ...]
+    """Actions and targets of the result, without the unused slots."""
+    is_enabled: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class Scene:
+    """One scene of the scenario engine: a group of rules."""
+
+    object_id: int
+    name: str | None
+    rule_ids: tuple[int, ...]
+    is_enabled: bool | None

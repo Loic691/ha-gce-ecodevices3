@@ -23,7 +23,10 @@ from .models import (
     LoggerUnit,
     PeriodLog,
     Pulse,
+    Push,
     Relay,
+    Rule,
+    Scene,
     SystemInfo,
     Tariff,
     TariffUnit,
@@ -158,6 +161,21 @@ def _relays(names: object, states: object) -> tuple[Relay, ...]:
         )
         for pos in range(count)
     )
+
+
+def _identifiers(values: object) -> tuple[int, ...]:
+    """Return the identifiers of a JSON array, without its unusable items."""
+    if not isinstance(values, list):
+        return ()
+    return tuple(number for number in map(_integer, values) if number is not None)
+
+
+def _without_unused(values: tuple[int, ...]) -> tuple[int, ...]:
+    """Drop the unused slots, filled with ``0``, at the end of a fixed list."""
+    used = len(values)
+    while used and values[used - 1] == 0:
+        used -= 1
+    return values[:used]
 
 
 def _relay_number(relay: int) -> int:
@@ -434,6 +452,53 @@ class EcoDevices3Client:
                 )
             )
         return tuple(extensions)
+
+    async def async_get_pushes(self) -> tuple[Push, ...]:
+        """Return the push objects, without the path they call nor their credentials."""
+        return tuple(
+            Push(
+                object_id=object_id,
+                name=_text(payload.get("name")),
+                address=_text(payload.get("addressIP")),
+                port=_integer(payload.get("port")),
+                method=_text(payload.get("method")),
+            )
+            for payload in _mappings(await self._request("/api/object/push"))
+            if (object_id := _integer(payload.get("_id"))) is not None
+        )
+
+    async def async_get_scenes(self) -> tuple[Scene, ...]:
+        """Return the scenes of the scenario engine.
+
+        The route is not in the API documentation of the manufacturer.
+        """
+        return tuple(
+            Scene(
+                object_id=object_id,
+                name=_text(payload.get("name")),
+                rule_ids=_without_unused(_identifiers(payload.get("ruleList"))),
+                is_enabled=_boolean(payload.get("ioEnable")),
+            )
+            for payload in _mappings(await self._request("/api/rule-engine/scene"))
+            if (object_id := _integer(payload.get("_id"))) is not None
+        )
+
+    async def async_get_rules(self) -> tuple[Rule, ...]:
+        """Return the rules of the scenario engine.
+
+        The route is not in the API documentation of the manufacturer.
+        """
+        return tuple(
+            Rule(
+                object_id=object_id,
+                name=_text(payload.get("name")),
+                inputs=_identifiers(payload.get("inputList")),
+                outputs=_without_unused(_identifiers(payload.get("outputList"))),
+                is_enabled=_boolean(payload.get("ioEnable")),
+            )
+            for payload in _mappings(await self._request("/api/rule-engine/rule"))
+            if (object_id := _integer(payload.get("_id"))) is not None
+        )
 
     async def async_set_relay(self, relay: int, on: bool) -> None:
         """Switch one relay of the device, numbered from 1."""

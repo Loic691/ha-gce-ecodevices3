@@ -1,0 +1,34 @@
+[
+  {
+    "_id": 1179648,
+    "name": "Home Assistant",
+    "addressIP": "192.0.2.10",
+    "port": 8123,
+    "username": "",
+    "password": "",
+    "method": "GET",
+    "authMode": "NONE",
+    "tlsMode": false,
+    "minify": false,
+    "SendPush": false,
+    "Response": "",
+    "status": 200,
+    "errorCode": 1
+  },
+  {
+    "_id": 1179649,
+    "name": "Push N°1",
+    "addressIP": "",
+    "port": 80,
+    "username": "",
+    "password": "",
+    "method": "GET",
+    "authMode": "NONE",
+    "tlsMode": false,
+    "minify": false,
+    "SendPush": false,
+    "Response": "",
+    "status": 0,
+    "errorCode": 0
+  }
+]

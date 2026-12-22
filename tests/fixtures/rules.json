@@ -1,0 +1,79 @@
+[
+  {
+    "_id": 10616832,
+    "name": "Rule N°0",
+    "scene": 0,
+    "mathMode": false,
+    "inputList": [],
+    "outputList": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "ioResult": false,
+    "ioEnable": true,
+    "errorStatus": 0
+  },
+  {
+    "_id": 10616833,
+    "name": "Rule N°1",
+    "scene": 0,
+    "mathMode": false,
+    "inputList": [
+      159383584
+    ],
+    "outputList": [
+      1,
+      150994944,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "ioResult": false,
+    "ioEnable": true,
+    "errorStatus": 0
+  },
+  {
+    "_id": 10616834,
+    "name": "Rule N°2",
+    "scene": 0,
+    "mathMode": false,
+    "inputList": [
+      1,
+      159383584
+    ],
+    "outputList": [
+      1,
+      150994944,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "ioResult": false,
+    "ioEnable": true,
+    "errorStatus": 0
+  }
+]

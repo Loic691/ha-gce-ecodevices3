@@ -563,3 +563,65 @@ async def test_weather_turned_off(fake_ed3: FakeEd3, client: EcoDevices3Client) 
     fake_ed3.add("/api/plugin/weather", http_response({"bEnable": False, "temperature": 0}))
 
     assert await client.async_get_weather() is None
+
+
+async def test_pushes(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """Push objects are read without the path they call nor their credentials."""
+    fake_ed3.add_json("/api/object/push", "pushes.json", status=202)
+
+    pushes = await client.async_get_pushes()
+
+    assert [push.object_id for push in pushes] == [1179648, 1179649]
+    first, second = pushes
+    assert (first.name, first.address, first.port, first.method) == (
+        "Home Assistant",
+        "192.0.2.10",
+        8123,
+        "GET",
+    )
+    assert (second.name, second.address, second.port) == ("Push N°1", None, 80)
+
+
+async def test_scenes_and_rules(fake_ed3: FakeEd3, client: EcoDevices3Client) -> None:
+    """Scenes and rules are read without their unused slots."""
+    fake_ed3.add_json("/api/rule-engine/scene", "scenes.json", status=202)
+    fake_ed3.add_json("/api/rule-engine/rule", "rules.json", status=202)
+
+    scenes = await client.async_get_scenes()
+    rules = await client.async_get_rules()
+
+    assert [(scene.name, scene.rule_ids) for scene in scenes] == [
+        ("Watering", (10616832,)),
+        ("Webhook", (10616833, 10616834)),
+    ]
+    assert all(scene.is_enabled for scene in scenes)
+    assert [(rule.object_id, rule.inputs, rule.outputs) for rule in rules] == [
+        (10616832, (), ()),
+        (10616833, (159383584,), (1, 150994944)),
+        (10616834, (1, 159383584), (1, 150994944)),
+    ]
+    assert rules[1].is_enabled is True
+
+
+async def test_scenario_objects_tolerate_other_shapes(
+    fake_ed3: FakeEd3, client: EcoDevices3Client
+) -> None:
+    """Objects without identifier are left out; missing lists are empty."""
+    fake_ed3.add("/api/object/push", http_response([{"name": "No identifier"}, 5], 202))
+    fake_ed3.add(
+        "/api/rule-engine/scene",
+        http_response([{"_id": 10551296, "ruleList": "none"}, {"name": "No identifier"}], 202),
+    )
+    fake_ed3.add(
+        "/api/rule-engine/rule",
+        http_response([{"_id": 10616832, "inputList": [1, "x", 7], "outputList": [0, 0]}, {}], 202),
+    )
+
+    assert await client.async_get_pushes() == ()
+    scenes = await client.async_get_scenes()
+    rules = await client.async_get_rules()
+
+    assert [(scene.object_id, scene.name, scene.rule_ids) for scene in scenes] == [
+        (10551296, None, ())
+    ]
+    assert [(rule.inputs, rule.outputs, rule.is_enabled) for rule in rules] == [((1, 7), (), None)]
